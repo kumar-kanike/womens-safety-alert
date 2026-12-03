@@ -1,0 +1,34 @@
+/* Leaflet CSS */
+@import "leaflet/dist/leaflet.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+}
+
+body {
+  min-height: 100vh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid #e94f83;
+  outline-offset: 3px;
+}
+
+/* Fix for Leaflet marker icon issue in React */
+.leaflet-container {
+  font-family: inherit;
+}
