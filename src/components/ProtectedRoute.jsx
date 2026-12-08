@@ -7,19 +7,13 @@ export default function ProtectedRoute({ children }) {
 
   if (loading) {
     return (
-      <div className="loading-container" style={{
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
-        minHeight: "100vh"
-      }}>
-        <p>Loading...</p>
+      <div className="center-screen">
+        <div className="spinner" role="status" aria-label="Loading" />
       </div>
     );
   }
 
   if (!isAuthenticated) {
-    // Redirect to login, preserving the attempted location
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 

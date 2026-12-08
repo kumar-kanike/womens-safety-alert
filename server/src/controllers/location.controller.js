@@ -18,9 +18,6 @@ export const addLocationUpdate = async (req, res, next) => {
     });
 
     if (!alert) {
-      // Debug: check what the alert status actually is
-      const debugAlert = await Alert.findOne({ _id: alertId, userId: req.user.userId });
-      console.log(`Location update failed for alert ${alertId}. Alert exists: ${!!debugAlert}, Status: ${debugAlert?.status}`);
 
       return res.status(404).json({
         success: false,

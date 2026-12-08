@@ -1,4 +1,4 @@
-const API_URL = "http://localhost:5000/api";
+const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000/api";
 
 // Get token from localStorage
 const getToken = () => localStorage.getItem("token");
@@ -17,12 +17,22 @@ const apiRequest = async (endpoint, options = {}, includeAuth = false) => {
     }
   }
 
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response;
+  try {
+    response = await fetch(`${API_URL}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error("Cannot reach the server. Check your internet connection.");
+  }
 
-  const data = await response.json();
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    // Non-JSON body (e.g. a proxy error page); fall through to the generic message.
+  }
 
   if (!response.ok) {
     // Handle unauthorized (401) by clearing token

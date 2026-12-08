@@ -5,10 +5,13 @@ export function useGeolocation() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const getPosition = useCallback(() => {
+  // Pass { fresh: true } for emergencies so a cached (possibly minutes-old) fix is never used.
+  const getPosition = useCallback((options = {}) => {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
-        reject(new Error("Geolocation is not supported by this browser."));
+        const message = "Geolocation is not supported by this browser.";
+        setError(message);
+        reject(new Error(message));
         return;
       }
 
@@ -32,13 +35,13 @@ export function useGeolocation() {
           let errorMessage = "Unable to retrieve location.";
 
           switch (error.code) {
-            case error.PERMISSION_DENIED:
+            case 1: // PERMISSION_DENIED
               errorMessage = "Location access denied. Please enable location services.";
               break;
-            case error.TIMEOUT:
+            case 3: // TIMEOUT
               errorMessage = "Location request timed out.";
               break;
-            case error.POSITION_UNAVAILABLE:
+            case 2: // POSITION_UNAVAILABLE
               errorMessage = "Location information is not available.";
               break;
           }
@@ -48,8 +51,8 @@ export function useGeolocation() {
         },
         {
           enableHighAccuracy: true,
-          timeout: 10000,
-          maximumAge: 5 * 60 * 1000, // 5 minutes
+          timeout: options.fresh ? 15000 : 10000,
+          maximumAge: options.fresh ? 0 : 30 * 1000,
         }
       );
     });

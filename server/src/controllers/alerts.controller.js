@@ -43,58 +43,49 @@ export const getAlert = async (req, res, next) => {
 
 export const createSOSAlert = async (req, res, next) => {
   try {
-    // Create the alert
+    const contactsTotal = await Contact.countDocuments({ userId: req.user.userId });
+
     const alert = await Alert.create({
       userId: req.user.userId,
       latitude: req.body.latitude,
       longitude: req.body.longitude,
-      accuracy: req.body.accuracy || 0,
-      status: "Created",
-      notificationStatus: "Pending",
-      notificationCount: 0,
+      accuracy: req.body.accuracy ?? 0,
+      status: "Processing",
+      notificationStatus: "Sending",
+      notificationCount: contactsTotal,
     });
 
-    // Get user's contacts for notification
-    const contacts = await Contact.find({ userId: req.user.userId });
-    const notificationCount = contacts.length;
-
-    // Update notification count
-    alert.notificationCount = notificationCount;
-    await alert.save();
-
-    // Update status to Processing
-    alert.status = "Processing";
-    await alert.save();
-
-    // Send emergency notifications
     try {
-      const notificationResult = await sendEmergencyNotifications(alert._id, req.user.userId);
+      const result = await sendEmergencyNotifications(alert._id, req.user.userId);
+      const fresh = await Alert.findById(alert._id);
 
       res.status(201).json({
         success: true,
-        message: "SOS alert created and notifications sent",
+        message: contactsTotal === 0
+          ? "SOS alert saved, but you have no emergency contacts to notify. Please add contacts."
+          : "SOS alert created and notifications sent",
         data: {
           alertId: alert._id,
-          notificationStatus: notificationResult.success ? "Sent" : "Processing",
-          contactsNotified: notificationResult.notifiedCount,
-          contactsTotal: notificationCount,
+          notificationStatus: fresh?.notificationStatus || "Sent",
+          contactsNotified: result.notifiedCount,
+          contactsTotal,
         },
       });
     } catch (notificationError) {
       console.error("Notification error:", notificationError);
 
+      // The alert is saved and location tracking can still continue.
       res.status(201).json({
         success: true,
-        message: "SOS alert created (notifications in progress)",
+        message: "SOS alert saved, but sending notifications failed",
         data: {
           alertId: alert._id,
-          notificationStatus: "Processing",
+          notificationStatus: "Failed",
           contactsNotified: 0,
-          contactsTotal: notificationCount,
+          contactsTotal,
         },
       });
     }
-
   } catch (error) {
     next(error);
   }
@@ -103,7 +94,7 @@ export const createSOSAlert = async (req, res, next) => {
 export const cancelSOSAlert = async (req, res, next) => {
   try {
     const alert = await Alert.findOneAndUpdate(
-      { _id: req.params.id, userId: req.user.userId, status: { $ne: "Resolved" } },
+      { _id: req.params.id, userId: req.user.userId, status: { $nin: ["Resolved", "Cancelled"] } },
       { status: "Cancelled", cancelledAt: new Date() },
       { new: true }
     );

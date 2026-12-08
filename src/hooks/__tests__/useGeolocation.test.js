@@ -8,16 +8,16 @@ describe('useGeolocation', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    global.navigator = {
+    vi.stubGlobal('navigator', {
       ...originalNavigator,
       geolocation: {
         getCurrentPosition: mockGetCurrentPosition,
       },
-    };
+    });
   });
 
   afterEach(() => {
-    global.navigator = originalNavigator;
+    vi.unstubAllGlobals();
   });
 
   it('returns initial state correctly', () => {
@@ -78,7 +78,7 @@ describe('useGeolocation', () => {
     await act(async () => {
       try {
         await result.current.getPosition();
-      } catch (e) {
+      } catch {
         // Expected to throw
       }
     });
@@ -101,7 +101,7 @@ describe('useGeolocation', () => {
     await act(async () => {
       try {
         await result.current.getPosition();
-      } catch (e) {
+      } catch {
         // Expected to throw
       }
     });
@@ -122,7 +122,7 @@ describe('useGeolocation', () => {
     await act(async () => {
       try {
         await result.current.getPosition();
-      } catch (e) {
+      } catch {
         // Expected to throw
       }
     });
@@ -131,14 +131,14 @@ describe('useGeolocation', () => {
   });
 
   it('handles geolocation not supported', async () => {
-    global.navigator.geolocation = undefined;
+    vi.stubGlobal('navigator', { ...originalNavigator, geolocation: undefined });
 
     const { result } = renderHook(() => useGeolocation());
 
     await act(async () => {
       try {
         await result.current.getPosition();
-      } catch (e) {
+      } catch {
         // Expected to throw
       }
     });

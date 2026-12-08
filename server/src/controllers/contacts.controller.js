@@ -40,8 +40,8 @@ export const getContact = async (req, res, next) => {
 export const createContact = async (req, res, next) => {
   try {
     const contact = await Contact.create({
-      userId: req.user.userId,
       ...req.body,
+      userId: req.user.userId, // always last: client input must never choose the owner
     });
 
     res.status(201).json({

@@ -1,164 +1,159 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { getContacts, addContact, deleteContact } from "../services/api";
-import { useGeolocation } from "../hooks/useGeolocation";
+import Notice from "./Notice";
+
+const EMPTY = { name: "", phone: "", email: "", relationship: "" };
 
 export default function ContactList() {
-  const { user } = useAuth();
-  useGeolocation(); // Hook usage for location tracking
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    relationship: "",
-  });
-  const [error, setError] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [formError, setFormError] = useState("");
+  const [pageError, setPageError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const nameRef = useRef(null);
 
-  // UseCallback for stable function reference
-  const fetchContacts = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
       const data = await getContacts();
       setContacts(data.data || data);
-    } catch (error) {
-      console.error("Failed to fetch contacts:", error);
+    } catch (err) {
+      setPageError(err.message || "Failed to load contacts.");
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Fetch contacts on component mount and when fetchContacts changes
   useEffect(() => {
-    fetchContacts();
-  }, [fetchContacts]);
+    load();
+  }, [load]);
 
-  const handleAddContact = async (e) => {
+  useEffect(() => {
+    if (showForm) nameRef.current?.focus();
+  }, [showForm]);
+
+  const closeForm = () => {
+    setShowForm(false);
+    setForm(EMPTY);
+    setFormError("");
+  };
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const handleAdd = async (e) => {
     e.preventDefault();
-    setError("");
-
-    // Validation
-    if (!formData.name.trim() || !formData.phone.trim()) {
-      setError("Name and phone are required.");
+    setFormError("");
+    if (!form.name.trim() || !form.phone.trim()) {
+      setFormError("Name and phone are required.");
       return;
     }
-
+    setSaving(true);
     try {
-      const newContact = await addContact({
-        name: formData.name.trim(),
-        phone: formData.phone.trim(),
-        email: formData.email.trim() || undefined,
-        relationship: formData.relationship.trim() || undefined,
+      const created = await addContact({
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        email: form.email.trim() || undefined,
+        relationship: form.relationship.trim() || undefined,
       });
-
-      setContacts([...contacts, newContact.data || newContact]);
-      setShowAddForm(false);
-      setFormData({ name: "", phone: "", email: "", relationship: "" });
-    } catch (error) {
-      setError(error.message || "Failed to add contact");
+      setContacts((prev) => [...prev, created.data || created]);
+      closeForm();
+    } catch (err) {
+      setFormError(err.message || "Failed to add contact.");
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeleteContact = async (contactId) => {
-    if (!window.confirm("Are you sure you want to delete this contact?")) return;
-
+  const confirmDelete = async () => {
+    const id = pendingDelete._id;
+    setPendingDelete(null);
     try {
-      await deleteContact(contactId);
-      setContacts(contacts.filter(c => c._id !== contactId));
-    } catch (error) {
-      console.error("Failed to delete contact:", error);
-      alert("Failed to delete contact");
+      await deleteContact(id);
+      setContacts((prev) => prev.filter((c) => c._id !== id));
+    } catch (err) {
+      setPageError(err.message || "Failed to delete contact.");
     }
   };
 
-  if (loading) {
-    return <div className="contacts-container"><p>Loading contacts...</p></div>;
-  }
-
-  // user is not used yet but may be needed for future features
-  // eslint-disable-next-line no-unused-vars
-  const { phone } = user || {};
+  if (loading) return <div className="loading-block"><div className="spinner" role="status" aria-label="Loading" /></div>;
 
   return (
-    <div className="contacts-container">
-      <div className="contacts-header">
-        <h2>Trusted Contacts</h2>
-        <button onClick={() => setShowAddForm(true)}>Add Contact</button>
+    <>
+      <Notice type="error" onClose={() => setPageError("")}>{pageError}</Notice>
+
+      <div className="row" style={{ marginBottom: 16 }}>
+        <span className="row-meta">{contacts.length} contact{contacts.length === 1 ? "" : "s"}</span>
+        <button type="button" className="btn btn-primary" onClick={() => setShowForm(true)}>+ Add contact</button>
       </div>
 
       {contacts.length === 0 ? (
-        <p>No trusted contacts yet. Add someone important to you.</p>
+        <div className="card empty">No trusted contacts yet. Add someone you trust so they can be alerted in an emergency.</div>
       ) : (
-        <ul className="contacts-list">
-          {contacts.map(contact => (
-            <li key={contact._id} className="contact-item">
-              <div>
-                <strong>{contact.name}</strong>
-                <p>{contact.phone}</p>
-                {contact.relationship && <p>{contact.relationship}</p>}
+        <ul className="list">
+          {contacts.map((c) => (
+            <li key={c._id} className="item row">
+              <div className="contact-row">
+                <div className="avatar" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</div>
+                <div className="row-main">
+                  <div className="row-title">{c.name}</div>
+                  <div className="row-meta">{c.phone}{c.email ? ` · ${c.email}` : ""}</div>
+                  {c.relationship && <div className="row-meta">{c.relationship}</div>}
+                </div>
               </div>
-              <button
-                onClick={() => handleDeleteContact(contact._id)}
-                className="delete-contact"
-                aria-label="Delete contact"
-              >
-                ✕
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPendingDelete(c)} aria-label={`Delete ${c.name}`}>
+                Delete
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      {showAddForm && (
-        <div className="add-contact-form-overlay">
-          <div className="add-contact-form">
-            <h3>Add Trusted Contact</h3>
-            {error && <p className="form-error">{error}</p>}
-            <form onSubmit={handleAddContact}>
-              <div className="form-group">
-                <label>Name *</label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={e => setFormData({...formData, name: e.target.value})}
-                  required
-                />
+      {showForm && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && closeForm()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title">
+            <h3 id="add-title">Add trusted contact</h3>
+            <Notice type="error">{formError}</Notice>
+            <form onSubmit={handleAdd} noValidate>
+              <div className="field">
+                <label htmlFor="c-name">Name *</label>
+                <input ref={nameRef} id="c-name" className="input" value={form.name} onChange={set("name")} maxLength={100} autoComplete="off" />
               </div>
-              <div className="form-group">
-                <label>Phone *</label>
-                <input
-                  type="tel"
-                  value={formData.phone}
-                  onChange={e => setFormData({...formData, phone: e.target.value})}
-                  required
-                />
+              <div className="field">
+                <label htmlFor="c-phone">Phone * (with country code)</label>
+                <input id="c-phone" className="input" type="tel" placeholder="+919876543210" value={form.phone} onChange={set("phone")} autoComplete="off" />
               </div>
-              <div className="form-group">
-                <label>Relationship</label>
-                <input
-                  type="text"
-                  value={formData.relationship}
-                  onChange={e => setFormData({...formData, relationship: e.target.value})}
-                />
+              <div className="field">
+                <label htmlFor="c-rel">Relationship</label>
+                <input id="c-rel" className="input" value={form.relationship} onChange={set("relationship")} maxLength={50} />
               </div>
-              <div className="form-group">
-                <label>Email (optional)</label>
-                <input
-                  type="email"
-                  value={formData.email}
-                  onChange={e => setFormData({...formData, email: e.target.value})}
-                />
+              <div className="field">
+                <label htmlFor="c-email">Email (optional)</label>
+                <input id="c-email" className="input" type="email" value={form.email} onChange={set("email")} autoComplete="off" />
               </div>
               <div className="form-actions">
-                <button type="button" onClick={() => setShowAddForm(false)}>Cancel</button>
-                <button type="submit">Add</button>
+                <button type="button" className="btn btn-secondary" onClick={closeForm}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? "Adding…" : "Add contact"}</button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </div>
+
+      {pendingDelete && (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPendingDelete(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="del-title">
+            <h3 id="del-title">Delete {pendingDelete.name}?</h3>
+            <p className="row-meta">They will no longer be notified when you send an SOS.</p>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-secondary" onClick={() => setPendingDelete(null)}>Cancel</button>
+              <button type="button" className="btn btn-danger" onClick={confirmDelete}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

@@ -1,243 +1,156 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useState, useEffect, useCallback } from "react";
-import { useAuth } from "../context/AuthContext";
-import {
-  getAlerts,
-  cancelSOSAlert,
-  resolveSOSAlert,
-  getAlertNotifications,
-  getLocationHistory
-} from "../services/api";
-import Map, { MultiMarkerMap, MiniMap } from "../components/Map";
-import "./Dashboard.css";
+import { getAlerts, cancelSOSAlert, resolveSOSAlert, getAlertNotifications, getLocationHistory } from "../services/api";
+import Map, { MultiMarkerMap } from "../components/Map";
+import AppLayout from "../components/AppLayout";
+import Notice from "../components/Notice";
+
+const OPEN = ["Created", "Processing", "Sent", "Failed"];
 
 export default function Alerts() {
-  const { user } = useAuth();
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [expandedAlert, setExpandedAlert] = useState(null);
+  const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState(null);
   const [notifications, setNotifications] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [busyId, setBusyId] = useState(null);
 
-  // UseCallback for stable function reference
-  const fetchAlerts = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
       const data = await getAlerts();
       setAlerts(data.data || data);
-    } catch (error) {
-      console.error("Failed to fetch alerts:", error);
+    } catch (err) {
+      setError(err.message || "Failed to load alerts.");
     } finally {
       setLoading(false);
     }
   }, []);
 
-  // Fetch alerts on component mount and when fetchAlerts changes
   useEffect(() => {
-    fetchAlerts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    load();
+  }, [load]);
 
-  const handleCancelAlert = async (alertId) => {
+  const act = async (fn, id, failMsg) => {
+    setBusyId(id);
+    setError("");
     try {
-      await cancelSOSAlert(alertId);
-      fetchAlerts();
-    } catch {
-      alert("Failed to cancel alert");
+      await fn(id);
+      await load();
+    } catch (err) {
+      setError(err.message || failMsg);
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleResolveAlert = async (alertId) => {
-    try {
-      await resolveSOSAlert(alertId);
-      fetchAlerts();
-    } catch {
-      alert("Failed to resolve alert");
-    }
-  };
-
-  const [locationHistory, setLocationHistory] = useState([]);
-
-  const toggleExpandAlert = async (alertId) => {
-    if (expandedAlert === alertId) {
-      setExpandedAlert(null);
-      setLocationHistory([]);
+  const toggle = async (id) => {
+    if (expanded === id) {
+      setExpanded(null);
       return;
     }
-
+    setBusyId(id);
     try {
-      const [notificationsData, locationData] = await Promise.all([
-        getAlertNotifications(alertId),
-        getLocationHistory(alertId),
-      ]);
-      setNotifications(notificationsData.data || notificationsData);
-      setLocationHistory(locationData.data || locationData);
-      setExpandedAlert(alertId);
-    } catch (error) {
-      console.error("Failed to fetch details:", error);
+      const [n, l] = await Promise.all([getAlertNotifications(id), getLocationHistory(id)]);
+      setNotifications(n.data || n);
+      setHistory(l.data || l);
+      setExpanded(id);
+    } catch (err) {
+      setError(err.message || "Failed to load alert details.");
+    } finally {
+      setBusyId(null);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="alerts-container" style={{ padding: "20px" }}>
-        <p>Loading alerts...</p>
-      </div>
-    );
-  }
-
-  // user is not used yet but may be needed for future features
-  // eslint-disable-next-line no-unused-vars
-  const { email } = user || {};
-
   return (
-    <div className="alerts-container">
-      <h1 style={{ textAlign: "center", marginBottom: "30px" }}>Alert History</h1>
+    <AppLayout title="Alert History" subtitle="Every SOS you have sent" narrow>
+      <Notice type="error" onClose={() => setError("")}>{error}</Notice>
 
-      {alerts.length === 0 ? (
-        <p style={{ textAlign: "center" }}>No alerts yet. Your SOS alerts will appear here.</p>
+      {loading ? (
+        <div className="loading-block"><div className="spinner" role="status" aria-label="Loading" /></div>
+      ) : alerts.length === 0 ? (
+        <div className="card empty">No alerts yet. Your SOS alerts will appear here.</div>
       ) : (
-        <ul className="alerts-list">
-          {alerts.map(alert => (
-            <li key={alert._id} className="alert-item">
-              <div>
-                <strong>
-                  {new Date(alert.triggeredAt).toLocaleString()}
-                </strong>
-                <p>Status: <span className={`status ${alert.status.toLowerCase()}`}>{alert.status}</span></p>
-                {alert.latitude && alert.longitude && (
-                  <>
-                    <p>Location: {alert.latitude.toFixed(4)}, {alert.longitude.toFixed(4)}</p>
-                    <MiniMap
-                      latitude={alert.latitude}
-                      longitude={alert.longitude}
-                      height={100}
-                      label="Alert Location"
-                    />
-                  </>
+        <ul className="list">
+          {alerts.map((a) => {
+            const isOpen = expanded === a._id;
+            const canAct = OPEN.includes(a.status);
+            return (
+              <li key={a._id} className="item">
+                <div className="row">
+                  <div className="row-main">
+                    <div className="row-title">{new Date(a.triggeredAt).toLocaleString()}</div>
+                    <div className="row-meta">
+                      <span className={`status ${a.status.toLowerCase()}`}>{a.status}</span>
+                      {a.notificationCount > 0 && <> · {a.notificationCount} contact{a.notificationCount === 1 ? "" : "s"}</>}
+                    </div>
+                    {a.latitude != null && a.longitude != null && (
+                      <div className="row-meta">{a.latitude.toFixed(4)}, {a.longitude.toFixed(4)}</div>
+                    )}
+                  </div>
+                  <div className="item-actions">
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={busyId === a._id} onClick={() => toggle(a._id)}>
+                      {isOpen ? "Hide details" : "View details"}
+                    </button>
+                    {canAct && (
+                      <>
+                        <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a._id} onClick={() => act(resolveSOSAlert, a._id, "Failed to resolve alert.")}>Resolve</button>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={busyId === a._id} onClick={() => act(cancelSOSAlert, a._id, "Failed to cancel alert.")}>Cancel</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {isOpen && (
+                  <div className="detail">
+                    {a.latitude != null && a.longitude != null && (
+                      <div>
+                        <h4>Alert location</h4>
+                        <div className="map-box" style={{ marginTop: 0 }}>
+                          <Map latitude={a.latitude} longitude={a.longitude} accuracy={a.accuracy} label="Alert triggered here" height={200} zoom={15} />
+                        </div>
+                      </div>
+                    )}
+                    {history.length > 0 && (
+                      <div>
+                        <h4>Location history ({history.length} updates)</h4>
+                        <MultiMarkerMap
+                          height={200}
+                          fitBounds
+                          locations={history.map((l) => ({
+                            latitude: l.latitude,
+                            longitude: l.longitude,
+                            label: `Update ${new Date(l.recordedAt).toLocaleTimeString()}`,
+                            accuracy: l.accuracy,
+                            timestamp: l.recordedAt,
+                          }))}
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <h4>Notifications</h4>
+                      {notifications.length === 0 ? (
+                        <p className="row-meta">No notifications were sent for this alert.</p>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n._id} className="notif">
+                            <div className="row">
+                              <strong>{n.channel.toUpperCase()}</strong>
+                              <span className={`status ${n.status.toLowerCase()}`}>{n.status}</span>
+                            </div>
+                            <div className="row-meta">To: {n.recipientInfo?.phone || n.recipientInfo?.email || "—"}</div>
+                            {n.errorMessage && <div className="row-meta" style={{ color: "var(--bad)" }}>Error: {n.errorMessage}</div>}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
                 )}
-                {alert.notificationCount > 0 && (
-                  <p>Notifications: {alert.notificationCount} contacts</p>
-                )}
-                <button
-                  onClick={() => toggleExpandAlert(alert._id)}
-                  style={{
-                    marginTop: "10px",
-                    padding: "5px 10px",
-                    fontSize: "12px",
-                    background: "#f3f5f9",
-                    border: "1px solid #ddd",
-                    borderRadius: "4px",
-                    cursor: "pointer"
-                  }}
-                >
-                  {expandedAlert === alert._id ? "Hide Details" : "View Notifications"}
-                </button>
-              </div>
-              <div>
-                {alert.status === "Created" && (
-                  <>
-                    <button onClick={() => handleResolveAlert(alert._id)}>Resolve</button>
-                    <button onClick={() => handleCancelAlert(alert._id)}>Cancel</button>
-                  </>
-                )}
-                {alert.status === "Sent" && (
-                  <button onClick={() => handleResolveAlert(alert._id)}>Resolve</button>
-                )}
-                {alert.status === "Cancelled" && (
-                  <button onClick={() => handleResolveAlert(alert._id)}>Mark Resolved</button>
-                )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
-
-      {/* Notifications Detail */}
-      {expandedAlert && (
-        <div style={{
-          background: "#fff",
-          borderRadius: "8px",
-          padding: "15px",
-          marginTop: "10px",
-          border: "1px solid #eee"
-        }}>
-          {expandedAlert && (
-            <>
-              {/* Location Map */}
-              {(() => {
-                const alert = alerts.find(a => a._id === expandedAlert);
-                if (alert?.latitude && alert?.longitude) {
-                  return (
-                    <div style={{ marginBottom: "20px" }}>
-                      <h4 style={{ marginBottom: "10px" }}>📍 Alert Location</h4>
-                      <Map
-                        latitude={alert.latitude}
-                        longitude={alert.longitude}
-                        accuracy={alert.accuracy}
-                        label="Alert Triggered Here"
-                        height={200}
-                        zoom={15}
-                      />
-                    </div>
-                  );
-                }
-                return null;
-              })()}
-
-              {/* Location History */}
-              {locationHistory.length > 0 && (
-                <div style={{ marginBottom: "20px" }}>
-                  <h4 style={{ marginBottom: "10px" }}>📍 Location History ({locationHistory.length} updates)</h4>
-                  <MultiMarkerMap
-                    locations={locationHistory.map(l => ({
-                      latitude: l.latitude,
-                      longitude: l.longitude,
-                      label: `Update ${new Date(l.recordedAt).toLocaleTimeString()}`,
-                      accuracy: l.accuracy,
-                      timestamp: l.recordedAt,
-                    }))}
-                    height={200}
-                    fitBounds={true}
-                  />
-                </div>
-              )}
-
-              {/* Notification Details */}
-              {notifications.length > 0 && (
-                <div>
-                  <h4>Notification Details</h4>
-                  <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-                    {notifications.map(notification => (
-                      <li key={notification._id} style={{
-                        padding: "10px",
-                        marginBottom: "8px",
-                        background: "#f8f9fa",
-                        borderRadius: "4px",
-                        fontSize: "13px"
-                      }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <span>{notification.channel.toUpperCase()}</span>
-                          <span className={`status ${notification.status.toLowerCase()}`}>
-                            {notification.status}
-                          </span>
-                        </div>
-                        {notification.recipientInfo?.phone && (
-                          <small style={{ color: "#697589" }}>To: {notification.recipientInfo.phone}</small>
-                        )}
-                        {notification.recipientInfo?.email && (
-                          <small style={{ color: "#697589" }}>To: {notification.recipientInfo.email}</small>
-                        )}
-                        {notification.errorMessage && (
-                          <small style={{ color: "#c62845" }}>Error: {notification.errorMessage}</small>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
+    </AppLayout>
   );
 }

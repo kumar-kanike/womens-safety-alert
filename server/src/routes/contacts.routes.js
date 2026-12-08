@@ -9,6 +9,8 @@ import {
   deleteContact,
 } from "../controllers/contacts.controller.js";
 import protect from "../middleware/auth.middleware.js";
+import validate from "../middleware/validate.middleware.js";
+import { createContactSchema, updateContactSchema } from "../validators/contact.validator.js";
 
 const router = express.Router();
 
@@ -26,11 +28,11 @@ router.use(protect);
 
 router.route("/")
   .get(getContacts)
-  .post(contactLimiter, createContact);
+  .post(contactLimiter, validate(createContactSchema), createContact);
 
 router.route("/:id")
   .get(getContact)
-  .patch(contactLimiter, updateContact)
+  .patch(contactLimiter, validate(updateContactSchema), updateContact)
   .delete(contactLimiter, deleteContact);
 
 export default router;

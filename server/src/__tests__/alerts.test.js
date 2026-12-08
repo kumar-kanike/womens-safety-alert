@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
+import jwt from 'jsonwebtoken';
 import app from '../app.js';
 import User from '../models/User.js';
 import Alert from '../models/Alert.js';
@@ -42,7 +43,6 @@ async function createTestUser() {
   });
   userId = user._id.toString();
 
-  import jwt from 'jsonwebtoken';
   authToken = jwt.sign({ userId }, process.env.JWT_SECRET || 'test-secret', { expiresIn: '1h' });
 }
 

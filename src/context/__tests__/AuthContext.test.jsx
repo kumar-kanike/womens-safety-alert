@@ -3,8 +3,13 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider, useAuth } from '../AuthContext';
 
+vi.mock('../../services/api', () => ({
+  getCurrentUser: vi.fn(() =>
+    Promise.resolve({ data: { _id: '1234567890', name: 'Test User', email: 'test@test.com' } })
+  ),
+}));
+
 describe('AuthContext', () => {
-  const mockNavigate = vi.fn();
   const mockToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QgVXNlciIsImlhdCI6MTUxNjIzOTAyMn0.mock';
 
   beforeEach(() => {
@@ -39,7 +44,7 @@ describe('AuthContext', () => {
 
   it('sets user from localStorage token on mount', () => {
     const payload = { userId: '1234567890', name: 'Test User', email: 'test@test.com' };
-    localStorage.setItem('token', btoa(JSON.stringify(payload)) + '.fake.signature');
+    localStorage.setItem('token', 'x.' + btoa(JSON.stringify(payload)) + '.sig');
 
     const TestComponent = () => {
       const { user, loading } = useAuth();
@@ -86,7 +91,7 @@ describe('AuthContext', () => {
       const { login, user, loading } = useAuth();
       return (
         <div>
-          <button data-testid="login-btn" onClick={() => login({ token: mockToken, user: { id: '123', name: 'Logged In User', email: 'login@test.com' })}>
+          <button data-testid="login-btn" onClick={() => login({ token: mockToken, user: { id: '123', name: 'Logged In User', email: 'login@test.com' } })}>
             Login
           </button>
           <span data-testid="loading">{loading ? 'loading' : 'not loading'}</span>
@@ -130,7 +135,7 @@ describe('AuthContext', () => {
       const { register, user, loading } = useAuth();
       return (
         <div>
-          <button data-testid="register-btn" onClick={() => register({ token: mockToken, user: { id: '456', name: 'Registered User', email: 'register@test.com' })}>
+          <button data-testid="register-btn" onClick={() => register({ token: mockToken, user: { id: '456', name: 'Registered User', email: 'register@test.com' } })}>
             Register
           </button>
           <span data-testid="loading">{loading ? 'loading' : 'not loading'}</span>
@@ -149,7 +154,7 @@ describe('AuthContext', () => {
 
   it('isAuthenticated returns true when user exists', () => {
     const payload = { userId: '1234567890', name: 'Test User', email: 'test@test.com' };
-    localStorage.setItem('token', btoa(JSON.stringify(payload)) + '.fake.signature');
+    localStorage.setItem('token', 'x.' + btoa(JSON.stringify(payload)) + '.sig');
 
     const TestComponent = () => {
       const { isAuthenticated } = useAuth();

@@ -50,6 +50,11 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// Unknown API routes
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: "Route not found" });
+});
+
 // Error handler
 app.use(errorHandler);
 

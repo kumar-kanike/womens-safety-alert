@@ -130,12 +130,13 @@ export const deleteAccount = async (req, res, next) => {
     const userId = req.user.userId;
 
     // Delete all related data
+    const alertIds = await Alert.find({ userId }).distinct("_id");
     await Promise.all([
       Contact.deleteMany({ userId }),
-      Alert.deleteMany({ userId }),
-      Notification.deleteMany({ userId }),
-      LocationUpdate.deleteMany({ alertId: { $in: await Alert.find({ userId }).distinct("_id") } }),
+      Notification.deleteMany({ alertId: { $in: alertIds } }),
+      LocationUpdate.deleteMany({ alertId: { $in: alertIds } }),
     ]);
+    await Alert.deleteMany({ userId });
 
     // Delete the user
     const user = await User.findByIdAndDelete(userId);
