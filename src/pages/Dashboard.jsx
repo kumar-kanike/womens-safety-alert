@@ -1,285 +1,195 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-import {
-  getContacts,
-  getAlerts,
-  createSOSAlert,
-  addLocationUpdate
-} from "../services/api";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { getContacts, getAlerts, createSOSAlert, addLocationUpdate, resolveSOSAlert } from "../services/api";
 import { useGeolocation } from "../hooks/useGeolocation";
+import AppLayout from "../components/AppLayout";
+import Notice from "../components/Notice";
 import SOSButton from "../components/SOSButton";
 import SOSConfirmationModal from "../components/SOSConfirmationModal";
 import Map from "../components/Map";
 
+const ACTIVE = ["Processing", "Sent"];
+const TRACKING_WINDOW_MS = 2 * 60 * 60 * 1000; // only auto-resume tracking for alerts < 2h old
+const UPDATE_EVERY_MS = 30 * 1000;
+
 export default function Dashboard() {
-  const { user, logout } = useAuth();
-  const { location, error, loading: locationLoading, getPosition } = useGeolocation();
+  const { location, error: locationError, getPosition } = useGeolocation();
   const [contacts, setContacts] = useState([]);
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [sosLoading, setSosLoading] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
-  const [locationTrackingInterval, setLocationTrackingInterval] = useState(null);
+  const [banner, setBanner] = useState(null);
+  const [trackingId, setTrackingId] = useState(null);
 
-  // Fetch contacts and alerts on mount
+  const timerRef = useRef(null);
+  const trackedRef = useRef(null);
+  const dismissedRef = useRef(new Set());
+
+  const refreshAlerts = useCallback(async () => {
+    const data = await getAlerts();
+    setAlerts(data.data || data);
+  }, []);
+
   useEffect(() => {
-    const fetchData = async () => {
+    (async () => {
       try {
-        const [contactsData, alertsData] = await Promise.all([
-          getContacts(),
-          getAlerts(),
-        ]);
-        setContacts(contactsData.data || contactsData);
-        setAlerts(alertsData.data || alertsData);
-      } catch (error) {
-        console.error("Failed to fetch data:", error);
+        const [c, a] = await Promise.all([getContacts(), getAlerts()]);
+        setContacts(c.data || c);
+        setAlerts(a.data || a);
+      } catch (err) {
+        setBanner({ type: "error", text: err.message || "Failed to load dashboard data." });
       } finally {
         setLoading(false);
       }
-    };
-    fetchData();
+    })();
+    // Show the user's position on the map without waiting for an emergency.
+    getPosition().catch(() => {});
+  }, [getPosition]);
+
+  const stopTracking = useCallback(() => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = null;
+    trackedRef.current = null;
+    setTrackingId(null);
   }, []);
 
-  const handleSOSTrigger = () => {
-    setShowConfirmation(true);
-  };
+  const startTracking = useCallback(
+    (alertId) => {
+      if (!alertId || trackedRef.current === alertId || dismissedRef.current.has(alertId)) return;
+      if (timerRef.current) clearInterval(timerRef.current);
+      trackedRef.current = alertId;
+      setTrackingId(alertId);
 
-  // Live location tracking
-  const startLocationTracking = useCallback((alertId) => {
-    // Validate alertId
-    if (!alertId) {
-      console.error("startLocationTracking called with invalid alertId:", alertId);
-      return;
-    }
+      const send = async () => {
+        try {
+          const coords = await getPosition({ fresh: true });
+          await addLocationUpdate(alertId, coords);
+        } catch (err) {
+          console.error("Location update failed:", err.message);
+        }
+      };
+      send();
+      timerRef.current = setInterval(send, UPDATE_EVERY_MS);
+    },
+    [getPosition]
+  );
 
-    // Stop any existing interval
-    if (locationTrackingInterval) {
-      clearInterval(locationTrackingInterval);
-    }
+  // Resume tracking for a recent, still-active alert (e.g. after a page refresh).
+  useEffect(() => {
+    const recent = alerts.find(
+      (a) => ACTIVE.includes(a.status) && Date.now() - new Date(a.triggeredAt).getTime() < TRACKING_WINDOW_MS
+    );
+    if (recent?._id) startTracking(recent._id);
+  }, [alerts, startTracking]);
 
-    const sendLocationUpdate = async () => {
-      try {
-        const coords = await getPosition();
-        await addLocationUpdate(alertId, coords);
-      } catch (error) {
-        console.error("Failed to send location update:", error);
-      }
-    };
-
-    // Send immediately
-    sendLocationUpdate();
-
-    // Then every 30 seconds
-    const interval = setInterval(sendLocationUpdate, 30000);
-    setLocationTrackingInterval(interval);
-  }, [locationTrackingInterval, getPosition]);
-
-  const stopLocationTracking = useCallback(() => {
-    if (locationTrackingInterval) {
-      clearInterval(locationTrackingInterval);
-      setLocationTrackingInterval(null);
-    }
-  }, [locationTrackingInterval]);
+  useEffect(() => stopTracking, [stopTracking]);
 
   const handleConfirmSOS = async () => {
     setShowConfirmation(false);
-
-    if (!navigator.geolocation) {
-      alert("Geolocation is not supported by this browser.");
-      return;
-    }
-
+    setSosLoading(true);
+    setBanner(null);
     try {
-      setSosLoading(true);
-
-      // Get current position
-      const coords = await getPosition();
-
-      // Create SOS alert
+      const coords = await getPosition({ fresh: true });
       const result = await createSOSAlert(coords);
+      const info = result.data || {};
 
-      alert("SOS alert sent! Your trusted contacts have been notified.");
-
-      // Refresh alerts
-      const alertsData = await getAlerts();
-      setAlerts(alertsData.data || alertsData);
-
-      // Start live location tracking for the new alert
-      const newAlertId = result.data?.alertId || result.data?.data?.alertId;
-      console.log("SOS result:", result);
-      if (newAlertId) {
-        startLocationTracking(newAlertId);
+      if (!info.contactsTotal) {
+        setBanner({ type: "warning", text: "Alert saved, but you have no trusted contacts yet. Add contacts so they can be notified." });
+      } else if (!info.contactsNotified) {
+        setBanner({ type: "error", text: "Alert saved, but no contact could be notified. Please call someone directly." });
       } else {
-        console.error("No alertId in SOS response:", result);
+        setBanner({ type: "success", text: `SOS sent. ${info.contactsNotified} of ${info.contactsTotal} contacts notified.` });
       }
 
-    } catch (error) {
-      console.error("Failed to send SOS:", error);
-      alert(error.message || "Failed to send SOS alert. Please try again.");
+      await refreshAlerts().catch(() => {});
+      if (info.alertId) startTracking(info.alertId);
+    } catch (err) {
+      setBanner({ type: "error", text: err.message || "Failed to send SOS alert. Please try again." });
     } finally {
       setSosLoading(false);
     }
   };
 
-  const handleCloseConfirmation = () => {
-    setShowConfirmation(false);
+  const handleImSafe = async () => {
+    const id = trackedRef.current;
+    if (id) dismissedRef.current.add(id);
+    stopTracking();
+    try {
+      if (id) await resolveSOSAlert(id);
+      await refreshAlerts();
+      setBanner({ type: "success", text: "Location sharing stopped and the alert was marked resolved." });
+    } catch (err) {
+      setBanner({ type: "error", text: err.message || "Sharing stopped, but the alert could not be marked resolved." });
+    }
   };
 
-  // Auto-start tracking for existing active alerts
-  useEffect(() => {
-    const activeAlert = alerts.find(a => a.status === "Processing" || a.status === "Sent");
-    if (activeAlert?._id && !locationTrackingInterval) {
-      startLocationTracking(activeAlert._id);
-    }
-  }, [alerts, locationTrackingInterval, startLocationTracking]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      if (locationTrackingInterval) {
-        clearInterval(locationTrackingInterval);
-      }
-    };
-  }, [locationTrackingInterval]);
-
-  const recentAlerts = alerts.slice(0, 5);
-  const activeAlerts = alerts.filter(a => a.status === "Sent" || a.status === "Processing");
-
-  if (loading) {
-    return (
-      <div className="dashboard-container">
-        <p>Loading dashboard...</p>
-      </div>
-    );
-  }
+  const activeAlerts = alerts.filter((a) => ACTIVE.includes(a.status));
+  const recent = alerts.slice(0, 5);
 
   return (
-    <div className="dashboard-container">
-      {/* Header */}
-      <header className="dashboard-header">
-        <div className="header-left">
-          <h1>SafeHer</h1>
-          <p>Welcome, {user?.name || "User"}</p>
-        </div>
-        <nav className="dashboard-nav">
-          <Link to="/contacts">Contacts</Link>
-          <Link to="/alerts">Alert History</Link>
-          <Link to="/profile">Profile</Link>
-          <Link to="/settings">Settings</Link>
-          <button onClick={logout} className="logout-btn">Logout</button>
-        </nav>
-      </header>
+    <AppLayout title="Dashboard" subtitle="Confidence in every step">
+      {loading ? (
+        <div className="loading-block"><div className="spinner" role="status" aria-label="Loading" /></div>
+      ) : (
+        <>
+          {banner && <Notice type={banner.type} onClose={() => setBanner(null)}>{banner.text}</Notice>}
 
-      {/* Main Content */}
-      <main className="dashboard-main">
-        {/* Hero Section */}
-        <section className="dashboard-hero">
-          <h2>Confidence in every step</h2>
-          <p>Safety at every moment</p>
-        </section>
+          <section className="card sos-card" aria-labelledby="sos-heading">
+            <h2 id="sos-heading" className="card-title">Emergency Alert</h2>
+            <p className="card-sub">Press and confirm to notify your trusted contacts with your live location.</p>
+            <SOSButton onClick={() => setShowConfirmation(true)} disabled={sosLoading}>
+              {sosLoading ? "Sending…" : "SOS"}
+            </SOSButton>
 
-        {/* SOS Card */}
-        <section className="dashboard-sos">
-          <h3>Emergency Alert</h3>
-          <SOSButton
-            onClick={handleSOSTrigger}
-            disabled={sosLoading || locationLoading}
-          >
-            {sosLoading ? "Sending..." : "SOS"}
-          </SOSButton>
-
-          {location && (
-            <div className="location-status">
-              <p>Location: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)}</p>
-              <p>Accuracy: ±{location.accuracy}m</p>
-            </div>
-          )}
-
-          {location && (
-            <div style={{ marginTop: "15px" }}>
-              <Map
-                latitude={location.latitude}
-                longitude={location.longitude}
-                accuracy={location.accuracy}
-                label="Your Current Location"
-                height={250}
-                zoom={15}
-              />
-            </div>
-          )}
-
-          {activeAlerts.length > 0 && (
-            <div className="tracking-status" style={{ marginTop: "10px", padding: "10px", background: "#fff3cd", borderRadius: "8px" }}>
-              <strong>📍 Live location tracking active</strong>
-              <p style={{ margin: "5px 0 0", fontSize: "13px", color: "#856404" }}>
-                Your location is being shared with {activeAlerts.reduce((sum, a) => sum + (a.notificationCount || 0), 0)} contacts
+            {location && (
+              <p className="location-line">
+                Location: {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)} · Accuracy ±{Math.round(location.accuracy)} m
               </p>
-              <button
-                onClick={stopLocationTracking}
-                style={{
-                  marginTop: "10px",
-                  padding: "5px 10px",
-                  background: "#e94f83",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "4px",
-                  cursor: "pointer"
-                }}
-              >
-                Stop Location Sharing
-              </button>
-            </div>
-          )}
+            )}
+            {locationError && <Notice type="warning">{locationError}</Notice>}
 
-          {error && (
-            <p className="location-error" style={{ color: "red" }}>{error}</p>
-          )}
-        </section>
+            {location && (
+              <div className="map-box">
+                <Map latitude={location.latitude} longitude={location.longitude} accuracy={location.accuracy} label="Your current location" height={260} zoom={15} />
+              </div>
+            )}
 
-        {/* Stats */}
-        <section className="dashboard-stats">
-          <div className="stat-card">
-            <h4>{contacts.length}</h4>
-            <p>Trusted Contacts</p>
-          </div>
-          <div className="stat-card">
-            <h4>{activeAlerts.length}</h4>
-            <p>Active Alerts</p>
-          </div>
-          <div className="stat-card">
-            <h4>{recentAlerts.length}</h4>
-            <p>Total Alerts</p>
-          </div>
-        </section>
+            {trackingId && (
+              <div className="tracking">
+                <div>
+                  <strong><span className="pulse" />Live location sharing is on</strong>
+                  <p>Your position is sent to your contacts every 30 seconds.</p>
+                </div>
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleImSafe}>I’m safe – stop sharing</button>
+              </div>
+            )}
+          </section>
 
-        {/* Recent Alerts */}
-        <section className="dashboard-recent">
-          <h3>Recent Activity</h3>
-          {recentAlerts.length === 0 ? (
-            <p>No recent alerts</p>
-          ) : (
-            <ul>
-              {recentAlerts.map(alert => (
-                <li key={alert._id}>
-                  <span className={`status ${alert.status.toLowerCase()}`}>
-                    {alert.status}
-                  </span>
-                  <span>{new Date(alert.triggeredAt).toLocaleString()}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </main>
+          <section className="stats" aria-label="Summary">
+            <div className="stat"><strong>{contacts.length}</strong><span>Trusted contacts</span></div>
+            <div className="stat"><strong>{activeAlerts.length}</strong><span>Active alerts</span></div>
+            <div className="stat"><strong>{alerts.length}</strong><span>Total alerts</span></div>
+          </section>
 
-      {/* Confirmation Modal */}
-      <SOSConfirmationModal
-        isOpen={showConfirmation}
-        onClose={handleCloseConfirmation}
-        onConfirm={handleConfirmSOS}
-      />
-    </div>
+          <section className="section">
+            <h2>Recent activity</h2>
+            {recent.length === 0 ? (
+              <div className="card empty">No alerts yet. Stay safe!</div>
+            ) : (
+              <ul className="list">
+                {recent.map((a) => (
+                  <li key={a._id} className="item row">
+                    <span className={`status ${a.status.toLowerCase()}`}>{a.status}</span>
+                    <span className="row-meta">{new Date(a.triggeredAt).toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+
+      <SOSConfirmationModal isOpen={showConfirmation} onClose={() => setShowConfirmation(false)} onConfirm={handleConfirmSOS} />
+    </AppLayout>
   );
 }

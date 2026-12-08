@@ -2,468 +2,128 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { changePassword, deleteAccount } from "../services/api";
-import "./Dashboard.css";
+import AppLayout from "../components/AppLayout";
+import Notice from "../components/Notice";
+
+function PasswordField({ id, label, value, onChange, autoComplete }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="input-group">
+        <input id={id} name={id} type={show ? "text" : "password"} className="input" value={value} onChange={onChange} autoComplete={autoComplete} />
+        <button type="button" className="toggle" onClick={() => setShow((s) => !s)} aria-label={`${show ? "Hide" : "Show"} ${label.toLowerCase()}`}>
+          {show ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const EMPTY_PW = { currentPassword: "", newPassword: "", confirmPassword: "" };
 
 export default function Settings() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
-  // Change Password state
-  const [showChangePassword, setShowChangePassword] = useState(false);
-  const [passwordForm, setPasswordForm] = useState({
-    currentPassword: "",
-    newPassword: "",
-    confirmPassword: "",
-  });
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordSuccess, setPasswordSuccess] = useState("");
-  const [passwordLoading, setPasswordLoading] = useState(false);
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showPw, setShowPw] = useState(false);
+  const [pw, setPw] = useState(EMPTY_PW);
+  const [pwError, setPwError] = useState("");
+  const [pwSuccess, setPwSuccess] = useState("");
+  const [pwLoading, setPwLoading] = useState(false);
 
-  // Delete Account state
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
+  const [showDelete, setShowDelete] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [delError, setDelError] = useState("");
+  const [delLoading, setDelLoading] = useState(false);
 
-  const handlePasswordChange = (e) => {
-    const { name, value } = e.target;
-    setPasswordForm((prev) => ({ ...prev, [name]: value }));
-    setPasswordError("");
-    setPasswordSuccess("");
+  const onPw = (e) => {
+    setPw((p) => ({ ...p, [e.target.name]: e.target.value }));
+    setPwError("");
+    setPwSuccess("");
   };
 
-  const handlePasswordSubmit = async (e) => {
+  const submitPw = async (e) => {
     e.preventDefault();
-    setPasswordError("");
-    setPasswordSuccess("");
+    const { currentPassword, newPassword, confirmPassword } = pw;
+    if (!currentPassword || !newPassword || !confirmPassword) return setPwError("All fields are required.");
+    if (newPassword.length < 12 || newPassword.length > 72) return setPwError("New password must be 12–72 characters.");
+    if (newPassword !== confirmPassword) return setPwError("New passwords do not match.");
+    if (currentPassword === newPassword) return setPwError("New password must differ from the current one.");
 
-    const { currentPassword, newPassword, confirmPassword } = passwordForm;
-
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      setPasswordError("All fields are required");
-      return;
-    }
-
-    if (newPassword.length < 12 || newPassword.length > 72) {
-      setPasswordError("New password must be 12-72 characters");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setPasswordError("New passwords do not match");
-      return;
-    }
-
-    if (currentPassword === newPassword) {
-      setPasswordError("New password must be different from current password");
-      return;
-    }
-
+    setPwLoading(true);
     try {
-      setPasswordLoading(true);
       await changePassword({ currentPassword, newPassword });
-      setPasswordSuccess("Password changed successfully");
-      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setShowChangePassword(false);
+      setPw(EMPTY_PW);
+      setShowPw(false);
+      setPwSuccess("Password changed successfully.");
     } catch (err) {
-      setPasswordError(err.message || "Failed to change password");
+      setPwError(err.message || "Failed to change password.");
     } finally {
-      setPasswordLoading(false);
+      setPwLoading(false);
     }
   };
 
-  const handleDeleteConfirmChange = (e) => {
-    setDeleteConfirmText(e.target.value);
-    setDeleteError("");
-  };
-
-  const handleDeleteAccount = async () => {
-    if (deleteConfirmText !== "DELETE") {
-      setDeleteError("Please type DELETE to confirm");
-      return;
-    }
-
+  const removeAccount = async () => {
+    if (confirmText !== "DELETE") return setDelError("Please type DELETE to confirm.");
+    setDelLoading(true);
     try {
-      setDeleteLoading(true);
       await deleteAccount();
       logout();
       navigate("/login", { replace: true, state: { message: "Account deleted successfully" } });
     } catch (err) {
-      setDeleteError(err.message || "Failed to delete account");
-    } finally {
-      setDeleteLoading(false);
+      setDelError(err.message || "Failed to delete account.");
+      setDelLoading(false);
     }
   };
 
-  const handleLogout = () => {
-    logout();
-    navigate("/login", { replace: true });
-  };
-
   return (
-    <div className="settings-container" style={{ padding: "20px" }}>
-      <h1 style={{ textAlign: "center", marginBottom: "30px" }}>Settings</h1>
-
-      <div style={{
-        background: "#fff",
-        borderRadius: "12px",
-        padding: "25px",
-        maxWidth: "500px",
-        margin: "0 auto",
-        border: "1px solid #eee"
-      }}>
-        <h3 style={{ marginTop: "0", marginBottom: "20px" }}>Account Settings</h3>
-
-        {user && (
-          <p style={{ marginBottom: "20px", color: "#697589" }}>
-            Signed in as <strong>{user.email}</strong>
-          </p>
-        )}
-
-        {/* Change Password Section */}
-        <div style={{ marginBottom: "25px", paddingBottom: "20px", borderBottom: "1px solid #eee" }}>
-          {!showChangePassword ? (
-            <button
-              onClick={() => setShowChangePassword(true)}
-              style={{
-                padding: "12px 20px",
-                width: "100%",
-                background: "#f3f5f9",
-                border: "1px solid #ddd",
-                borderRadius: "7px",
-                cursor: "pointer",
-                fontSize: "14px",
-                color: "#14213d",
-                fontWeight: "500"
-              }}
-            >
-              Change Password
-            </button>
-          ) : (
-            <form onSubmit={handlePasswordSubmit}>
-              <h4 style={{ marginTop: 0, marginBottom: "20px" }}>Change Password</h4>
-
-              {passwordError && (
-                <div style={{
-                  background: "#fee",
-                  border: "1px solid #fcc",
-                  color: "#c00",
-                  padding: "12px",
-                  borderRadius: "6px",
-                  marginBottom: "16px"
-                }}>
-                  {passwordError}
-                </div>
-              )}
-              {passwordSuccess && (
-                <div style={{
-                  background: "#efe",
-                  border: "1px solid #cfc",
-                  color: "#080",
-                  padding: "12px",
-                  borderRadius: "6px",
-                  marginBottom: "16px"
-                }}>
-                  {passwordSuccess}
-                </div>
-              )}
-
-              <div style={{ marginBottom: "16px" }}>
-                <label htmlFor="currentPassword" style={{ display: "block", color: "#697589", fontSize: "14px", marginBottom: "6px" }}>
-                  Current Password
-                </label>
-                <div style={{ position: "relative" }}>
-                  <input
-                    id="currentPassword"
-                    name="currentPassword"
-                    type={showCurrentPassword ? "text" : "password"}
-                    value={passwordForm.currentPassword}
-                    onChange={handlePasswordChange}
-                    style={{
-                      width: "100%",
-                      padding: "12px",
-                      border: "1px solid #ddd",
-                      borderRadius: "7px",
-                      fontSize: "16px",
-                      boxSizing: "border-box"
-                    }}
-                    autoComplete="current-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                    style={{
-                      position: "absolute",
-                      right: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      background: "none",
-                      border: "none",
-                      color: "#697589",
-                      cursor: "pointer",
-                      fontSize: "13px"
-                    }}
-                  >
-                    {showCurrentPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ marginBottom: "16px" }}>
-                <label htmlFor="newPassword" style={{ display: "block", color: "#697589", fontSize: "14px", marginBottom: "6px" }}>
-                  New Password
-                </label>
-                <div style={{ position: "relative" }}>
-                  <input
-                    id="newPassword"
-                    name="newPassword"
-                    type={showNewPassword ? "text" : "password"}
-                    value={passwordForm.newPassword}
-                    onChange={handlePasswordChange}
-                    style={{
-                      width: "100%",
-                      padding: "12px",
-                      border: "1px solid #ddd",
-                      borderRadius: "7px",
-                      fontSize: "16px",
-                      boxSizing: "border-box"
-                    }}
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    maxLength={72}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword(!showNewPassword)}
-                    style={{
-                      position: "absolute",
-                      right: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      background: "none",
-                      border: "none",
-                      color: "#697589",
-                      cursor: "pointer",
-                      fontSize: "13px"
-                    }}
-                  >
-                    {showNewPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-                <small style={{ color: "#697589", fontSize: "12px" }}>Must be 12-72 characters</small>
-              </div>
-
-              <div style={{ marginBottom: "20px" }}>
-                <label htmlFor="confirmPassword" style={{ display: "block", color: "#697589", fontSize: "14px", marginBottom: "6px" }}>
-                  Confirm New Password
-                </label>
-                <div style={{ position: "relative" }}>
-                  <input
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type={showConfirmPassword ? "text" : "password"}
-                    value={passwordForm.confirmPassword}
-                    onChange={handlePasswordChange}
-                    style={{
-                      width: "100%",
-                      padding: "12px",
-                      border: "1px solid #ddd",
-                      borderRadius: "7px",
-                      fontSize: "16px",
-                      boxSizing: "border-box"
-                    }}
-                    autoComplete="new-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    style={{
-                      position: "absolute",
-                      right: "12px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      background: "none",
-                      border: "none",
-                      color: "#697589",
-                      cursor: "pointer",
-                      fontSize: "13px"
-                    }}
-                  >
-                    {showConfirmPassword ? "Hide" : "Show"}
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: "flex", gap: "10px" }}>
-                <button
-                  type="submit"
-                  disabled={passwordLoading}
-                  style={{
-                    flex: 1,
-                    padding: "12px",
-                    background: "#e94f83",
-                    color: "white",
-                    border: "none",
-                    borderRadius: "7px",
-                    cursor: passwordLoading ? "not-allowed" : "pointer",
-                    fontSize: "14px",
-                    fontWeight: "600"
-                  }}
-                >
-                  {passwordLoading ? "Changing..." : "Change Password"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowChangePassword(false);
-                    setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-                    setPasswordError("");
-                    setPasswordSuccess("");
-                  }}
-                  disabled={passwordLoading}
-                  style={{
-                    flex: 1,
-                    padding: "12px",
-                    background: "#f3f5f9",
-                    color: "#14213d",
-                    border: "1px solid #ddd",
-                    borderRadius: "7px",
-                    cursor: passwordLoading ? "not-allowed" : "pointer",
-                    fontSize: "14px",
-                    fontWeight: "600"
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-
-        {/* Delete Account Section */}
-        <div style={{ marginBottom: "25px", paddingBottom: "20px", borderBottom: "1px solid #eee" }}>
-          {!showDeleteConfirm ? (
-            <button
-              onClick={() => setShowDeleteConfirm(true)}
-              style={{
-                padding: "12px 20px",
-                width: "100%",
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
-                borderRadius: "7px",
-                cursor: "pointer",
-                fontSize: "14px",
-                color: "#dc2626",
-                fontWeight: "500"
-              }}
-            >
-              Delete Account
-            </button>
-          ) : (
-            <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "8px", padding: "20px" }}>
-              <h4 style={{ marginTop: 0, marginBottom: "12px", color: "#dc2626" }}>Delete Account</h4>
-              <p style={{ color: "#697589", marginBottom: "16px", fontSize: "14px" }}>
-                This action is irreversible. All your data including contacts, alerts, and notification history will be permanently deleted.
-              </p>
-              <p style={{ color: "#697589", marginBottom: "16px", fontSize: "14px" }}>
-                Type <strong>DELETE</strong> to confirm:
-              </p>
-              <input
-                type="text"
-                value={deleteConfirmText}
-                onChange={handleDeleteConfirmChange}
-                placeholder="DELETE"
-                style={{
-                  width: "100%",
-                  padding: "12px",
-                  border: "1px solid #fecaca",
-                  borderRadius: "7px",
-                  fontSize: "16px",
-                  boxSizing: "border-box",
-                  marginBottom: "16px",
-                  textTransform: "uppercase"
-                }}
-              />
-              {deleteError && (
-                <div style={{
-                  background: "#fee",
-                  border: "1px solid #fcc",
-                  color: "#c00",
-                  padding: "12px",
-                  borderRadius: "6px",
-                  marginBottom: "16px"
-                }}>
-                  {deleteError}
-                </div>
-              )}
-              <div style={{ display: "flex", gap: "10px" }}>
-                <button
-                  onClick={handleDeleteAccount}
-                  disabled={deleteLoading}
-                  style={{
-                    flex: 1,
-                    padding: "12px",
-                    background: "#dc2626",
-                    color: "white",
-                    border: "none",
-                    borderRadius: "7px",
-                    cursor: deleteLoading ? "not-allowed" : "pointer",
-                    fontSize: "14px",
-                    fontWeight: "600"
-                  }}
-                >
-                  {deleteLoading ? "Deleting..." : "Delete My Account"}
-                </button>
-                <button
-                  onClick={() => {
-                    setShowDeleteConfirm(false);
-                    setDeleteConfirmText("");
-                    setDeleteError("");
-                  }}
-                  disabled={deleteLoading}
-                  style={{
-                    flex: 1,
-                    padding: "12px",
-                    background: "#f3f5f9",
-                    color: "#14213d",
-                    border: "1px solid #ddd",
-                    borderRadius: "7px",
-                    cursor: deleteLoading ? "not-allowed" : "pointer",
-                    fontSize: "14px",
-                    fontWeight: "600"
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
+    <AppLayout title="Settings" subtitle={user?.email ? `Signed in as ${user.email}` : "Manage your account"} narrow>
+      <section className="card">
+        <h2 className="card-title">Password</h2>
+        <p className="card-sub">Use at least 12 characters.</p>
+        <Notice type="success">{pwSuccess}</Notice>
+        {!showPw ? (
+          <button type="button" className="btn btn-secondary" onClick={() => setShowPw(true)}>Change password</button>
+        ) : (
+          <form onSubmit={submitPw} noValidate>
+            <Notice type="error">{pwError}</Notice>
+            <PasswordField id="currentPassword" label="Current password" value={pw.currentPassword} onChange={onPw} autoComplete="current-password" />
+            <PasswordField id="newPassword" label="New password" value={pw.newPassword} onChange={onPw} autoComplete="new-password" />
+            <PasswordField id="confirmPassword" label="Confirm new password" value={pw.confirmPassword} onChange={onPw} autoComplete="new-password" />
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" disabled={pwLoading} onClick={() => { setShowPw(false); setPw(EMPTY_PW); setPwError(""); }}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={pwLoading}>{pwLoading ? "Updating…" : "Update password"}</button>
             </div>
-          )}
-        </div>
+          </form>
+        )}
+      </section>
 
-        {/* Logout */}
-        <button
-          onClick={handleLogout}
-          style={{
-            padding: "12px 20px",
-            width: "100%",
-            background: "#e94f83",
-            color: "white",
-            border: "none",
-            borderRadius: "7px",
-            cursor: "pointer",
-            fontSize: "14px",
-            fontWeight: "600"
-          }}
-        >
-          Logout
-        </button>
-      </div>
-    </div>
+      <section className="card">
+        <h2 className="card-title">Session</h2>
+        <p className="card-sub">Sign out of SafeHer on this device.</p>
+        <button type="button" className="btn btn-secondary" onClick={logout}>Logout</button>
+      </section>
+
+      <section className="card danger-zone">
+        <h2 className="card-title">Delete account</h2>
+        <p className="card-sub">Permanently removes your account, contacts and alert history. This cannot be undone.</p>
+        {!showDelete ? (
+          <button type="button" className="btn btn-danger" onClick={() => setShowDelete(true)}>Delete my account</button>
+        ) : (
+          <>
+            <Notice type="error">{delError}</Notice>
+            <div className="field">
+              <label htmlFor="confirmDelete">Type DELETE to confirm</label>
+              <input id="confirmDelete" className="input" value={confirmText} onChange={(e) => { setConfirmText(e.target.value); setDelError(""); }} autoComplete="off" />
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn btn-secondary" disabled={delLoading} onClick={() => { setShowDelete(false); setConfirmText(""); setDelError(""); }}>Cancel</button>
+              <button type="button" className="btn btn-danger" disabled={delLoading || confirmText !== "DELETE"} onClick={removeAccount}>{delLoading ? "Deleting…" : "Delete permanently"}</button>
+            </div>
+          </>
+        )}
+      </section>
+    </AppLayout>
   );
 }

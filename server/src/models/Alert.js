@@ -38,7 +38,7 @@ const alertSchema = new mongoose.Schema(
     },
     notificationStatus: {
       type: String,
-      enum: ["Pending", "Sending", "Sent", "Failed"],
+      enum: ["Pending", "Sending", "Sent", "Partial", "Failed"],
       default: "Pending",
     },
     notificationCount: {

@@ -1,18 +1,34 @@
-# womens-safety-alert
+# SafeHer – Women's Safety Alert System
 
-## React + Vite
+React (Vite) frontend + Node/Express/MongoDB backend. One tap sends an SOS with live location to trusted contacts by SMS (Twilio) and email (Resend).
 
-This project uses React and Vite to provide a fast development environment with Hot Module Replacement (HMR) and ESLint support.
+## Setup
 
-Currently, two official plugins are available:
+```bash
+npm install
+cp server/.env.example server/.env   # fill in MONGODB_URI and a long random JWT_SECRET (16+ chars)
+echo "VITE_API_URL=http://localhost:5000/api" > .env
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs).
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/).
+npm run server    # backend  -> http://localhost:5000
+npm run dev       # frontend -> http://localhost:5173  (second terminal)
+```
 
-## React Compiler
+`NOTIFICATION_MODE=mock` logs messages instead of sending them. Set it to `production` with Twilio/Resend keys for real delivery.
 
-The React Compiler is not enabled by default in this template because of its impact on development and build performance. To enable it, see the [React Compiler documentation](https://react.dev/learn/react-compiler/installation).
+## Server environment variables
 
-## Expanding the ESLint Configuration
+| Variable | Purpose |
+| --- | --- |
+| `MONGODB_URI` | MongoDB connection string |
+| `JWT_SECRET` | Required, 16+ characters; the server refuses to start without it |
+| `JWT_EXPIRES_IN` | Session length, default `7d` |
+| `NOTIFICATION_MODE` | `mock` or `production` |
+| `NOTIFICATION_TIMEZONE` | Timezone used in SMS/email timestamps, default `Asia/Kolkata` |
 
-For production applications, consider using TypeScript with type-aware lint rules. See the [TypeScript template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for details.
+## Tests and checks
+
+```bash
+npm test            # frontend (vitest + jsdom)
+npm run test:server # backend (downloads an in-memory MongoDB on first run)
+npm run lint
+```

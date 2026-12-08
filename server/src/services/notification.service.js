@@ -15,6 +15,18 @@ import User from "../models/User.js";
  */
 
 const MODE = process.env.NOTIFICATION_MODE || "mock";
+const TIME_ZONE = process.env.NOTIFICATION_TIMEZONE || "Asia/Kolkata";
+
+const formatTime = () =>
+  new Date().toLocaleString("en-IN", { timeZone: TIME_ZONE, timeZoneName: "short" });
+
+const escapeHtml = (value = "") =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 /**
  * Build location link for map sharing
@@ -29,7 +41,7 @@ const buildLocationLink = (latitude, longitude) => {
 const buildSMSMessage = (userName, latitude, longitude, alertId) => {
   const locationLink = buildLocationLink(latitude, longitude);
   return `EMERGENCY ALERT from ${userName}\n` +
-         `Time: ${new Date().toLocaleString()}\n` +
+         `Time: ${formatTime()}\n` +
          `Location: ${locationLink}\n` +
          `Alert ID: ${alertId}\n` +
          `Please check on them immediately.`;
@@ -40,14 +52,14 @@ const buildSMSMessage = (userName, latitude, longitude, alertId) => {
  */
 const buildEmailContent = (userName, latitude, longitude, alertId, locationLink) => {
   return {
-    subject: `EMERGENCY ALERT - ${userName} needs your help`,
+    subject: `EMERGENCY ALERT - ${String(userName).replace(/[\r\n]+/g, " ")} needs your help`,
     html: `
       <h2>EMERGENCY ALERT</h2>
-      <p><strong>${userName}</strong> has triggered an emergency alert.</p>
-      <p><strong>Time:</strong> ${new Date().toLocaleString()}</p>
+      <p><strong>${escapeHtml(userName)}</strong> has triggered an emergency alert.</p>
+      <p><strong>Time:</strong> ${formatTime()}</p>
       <p><strong>Location:</strong></p>
-      <p><a href="${locationLink}" target="_blank">${locationLink}</a></p>
-      <p><strong>Alert ID:</strong> ${alertId}</p>
+      <p><a href="${escapeHtml(locationLink)}" target="_blank" rel="noopener noreferrer">${escapeHtml(locationLink)}</a></p>
+      <p><strong>Alert ID:</strong> ${escapeHtml(alertId)}</p>
       <p><strong>Action Required:</strong> Please check on this person immediately and contact emergency services if needed.</p>
     `
   };
@@ -91,7 +103,7 @@ const sendEmailViaResend = async (to, subject, html) => {
     throw new Error("Resend API key not configured. Set RESEND_API_KEY in .env");
   }
 
-  const { default: Resend } = await import("resend");
+  const { Resend } = await import("resend");
   const resend = new Resend(apiKey);
 
   const result = await resend.emails.send({
@@ -100,6 +112,10 @@ const sendEmailViaResend = async (to, subject, html) => {
     subject,
     html,
   });
+
+  if (result.error) {
+    throw new Error(result.error.message || "Email provider rejected the message");
+  }
 
   return {
     success: true,
@@ -116,7 +132,7 @@ const sendMockNotification = async (channel) => {
 
   return {
     success: true,
-    providerMessageId: `mock-${channel}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    providerMessageId: `mock-${channel}-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
   };
 };
 
@@ -166,7 +182,10 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
     const contacts = await Contact.find({ userId });
 
     if (contacts.length === 0) {
-      console.log("No contacts to notify");
+      alert.status = "Failed";
+      alert.notificationStatus = "Failed";
+      alert.notificationCount = 0;
+      await alert.save();
       return {
         success: true,
         notifiedCount: 0,
@@ -174,47 +193,43 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
       };
     }
 
-    const notifications = [];
     const locationLink = buildLocationLink(alert.latitude, alert.longitude);
+    const alertIdStr = alert._id.toString();
+    const smsMessage = buildSMSMessage(userName, alert.latitude, alert.longitude, alertIdStr);
+    const emailContent = buildEmailContent(userName, alert.latitude, alert.longitude, alertIdStr, locationLink);
 
-    // Send notifications to each contact
+    // Send every channel to every contact at the same time; one failure never blocks the rest.
+    const jobs = [];
     for (const contact of contacts) {
-      // Send SMS if phone is available
       if (contact.phone) {
-        const smsMessage = buildSMSMessage(userName, alert.latitude, alert.longitude, alert._id.toString());
-
-        const smsResult = await sendChannelNotification('sms', contact, { sms: smsMessage });
-
-        notifications.push({
-          alertId,
-          contactId: contact._id,
-          channel: "sms",
-          status: smsResult.success ? "Sent" : "Failed",
-          providerMessageId: smsResult.success ? smsResult.providerMessageId : null,
-          sentAt: smsResult.success ? new Date() : null,
-          errorMessage: smsResult.error || null,
-          recipientInfo: { phone: contact.phone }
-        });
+        jobs.push({ contact, channel: "sms", recipientInfo: { phone: contact.phone }, messageData: { sms: smsMessage } });
       }
-
-      // Send email if email is available
       if (contact.email) {
-        const emailContent = buildEmailContent(userName, alert.latitude, alert.longitude, alert._id.toString(), locationLink);
-
-        const emailResult = await sendChannelNotification('email', contact, { email: emailContent });
-
-        notifications.push({
-          alertId,
-          contactId: contact._id,
-          channel: "email",
-          status: emailResult.success ? "Sent" : "Failed",
-          providerMessageId: emailResult.success ? emailResult.providerMessageId : null,
-          sentAt: emailResult.success ? new Date() : null,
-          errorMessage: emailResult.error || null,
-          recipientInfo: { email: contact.email }
-        });
+        jobs.push({ contact, channel: "email", recipientInfo: { email: contact.email }, messageData: { email: emailContent } });
       }
     }
+
+    const settled = await Promise.allSettled(
+      jobs.map((job) => sendChannelNotification(job.channel, job.contact, job.messageData))
+    );
+
+    const notifications = jobs.map((job, i) => {
+      const outcome = settled[i];
+      const result = outcome.status === "fulfilled"
+        ? outcome.value
+        : { success: false, error: outcome.reason?.message || "Unknown error" };
+
+      return {
+        alertId,
+        contactId: job.contact._id,
+        channel: job.channel,
+        status: result.success ? "Sent" : "Failed",
+        providerMessageId: result.success ? result.providerMessageId : null,
+        sentAt: result.success ? new Date() : null,
+        errorMessage: result.error || null,
+        recipientInfo: job.recipientInfo,
+      };
+    });
 
     // Save all notifications to database
     await Notification.insertMany(notifications);
@@ -223,7 +238,7 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
     const sentCount = notifications.filter(n => n.status === "Sent").length;
     const failedCount = notifications.filter(n => n.status === "Failed").length;
 
-    alert.status = failedCount === 0 ? "Sent" : "Processing";
+    alert.status = sentCount > 0 ? "Sent" : "Failed";
     alert.notificationStatus = failedCount === 0 ? "Sent" : (sentCount > 0 ? "Partial" : "Failed");
     alert.notificationCount = notifications.length;
     await alert.save();
