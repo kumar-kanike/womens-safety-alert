@@ -1,9 +1,13 @@
-const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000/api";
+const API_URL = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://localhost:5000/api" : "")).replace(/\/+$/, "");
 
 // Get token from localStorage
 const getToken = () => localStorage.getItem("token");
 
 const apiRequest = async (endpoint, options = {}, includeAuth = false) => {
+  if (!API_URL) {
+    throw new Error("Backend API is not configured. Set VITE_API_URL to your deployed backend URL.");
+  }
+
   const headers = {
     "Content-Type": "application/json",
     ...options.headers,
