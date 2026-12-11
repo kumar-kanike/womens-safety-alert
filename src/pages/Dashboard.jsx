@@ -65,6 +65,15 @@ export default function Dashboard() {
           const coords = await getPosition({ fresh: true });
           await addLocationUpdate(alertId, coords);
         } catch (err) {
+          // The server answers 404 once the alert was resolved or cancelled elsewhere: stop sending.
+          if (/alert not found/i.test(err.message || "")) {
+            dismissedRef.current.add(alertId);
+            if (timerRef.current) clearInterval(timerRef.current);
+            timerRef.current = null;
+            trackedRef.current = null;
+            setTrackingId(null);
+            return;
+          }
           console.error("Location update failed:", err.message);
         }
       };

@@ -7,6 +7,7 @@ import {
   loginSchema,
 } from "../validators/auth.validator.js";
 import protect from "../middleware/auth.middleware.js";
+import validate from "../middleware/validate.middleware.js";
 
 const router = express.Router();
 
@@ -31,20 +32,6 @@ const registerLimiter = rateLimit({
     message: "Too many registration attempts. Try again later.",
   },
 });
-
-const validate = (schema) => (req, res, next) => {
-  const result = schema.safeParse(req.body);
-
-  if (!result.success) {
-    return res.status(400).json({
-      success: false,
-      errors: result.error.issues,
-    });
-  }
-
-  req.body = result.data;
-  next();
-};
 
 router.post(
   "/register",

@@ -2,7 +2,6 @@
 // Run with: node scripts/security-test.js
 
 import http from 'http';
-import crypto from 'crypto';
 
 const BASE_URL = process.env.API_URL || 'http://localhost:5000/api';
 const results = { passed: 0, failed: 0, details: [] };
@@ -151,8 +150,8 @@ async function runSecurityTests() {
     // 8. Test CORS
     console.log('\n--- CORS & Headers ---');
     const corsRes = await request('OPTIONS', '/auth/login');
-    const corsHeaders = corsRes.body?.headers || {};
-    log('CORS allows configured origin', true); // Simplified
+    // Preflight must not be rejected by the server.
+    log('CORS preflight handled', corsRes.status < 500);
 
     // 9. Test password requirements
     console.log('\n--- Password Policy ---');

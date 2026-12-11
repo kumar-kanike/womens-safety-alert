@@ -1,6 +1,5 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-import { useEffect, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents } from "react-leaflet";
+import { useEffect } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
@@ -12,27 +11,41 @@ L.Icon.Default.mergeOptions({
   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
 });
 
-/**
- * Simple marker component that uses useMapEvents for interaction
- */
-function LocationMarker({ position, label, accuracy }) {
-  useMapEvents({
-    click() {
-      // Could add click handling here if needed
-    },
-  });
+const isCoord = (v) => typeof v === "number" && Number.isFinite(v);
 
+// MapContainer's center is only read on first render, so follow position changes manually.
+function Recenter({ position }) {
+  const map = useMap();
+  const [lat, lng] = position;
+  useEffect(() => {
+    map.setView([lat, lng], map.getZoom());
+  }, [map, lat, lng]);
+  return null;
+}
+
+function FitBounds({ points }) {
+  const map = useMap();
+  const key = points.map((p) => p.join(",")).join(";");
+  useEffect(() => {
+    if (points.length > 1) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, key]);
+  return null;
+}
+
+function LocationMarker({ position, label, accuracy }) {
+  const hasAccuracy = isCoord(accuracy) && accuracy > 0;
   return (
     <>
       <Marker position={position}>
         <Popup>
           <div style={{ textAlign: "center" }}>
             <strong>{label}</strong>
-            {accuracy && <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#666" }}>Accuracy: ±{Math.round(accuracy)}m</p>}
+            {hasAccuracy && <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#666" }}>Accuracy: ±{Math.round(accuracy)}m</p>}
           </div>
         </Popup>
       </Marker>
-      {accuracy && (
+      {hasAccuracy && (
         <Circle
           center={position}
           radius={accuracy}
@@ -69,27 +82,16 @@ export default function Map({
   interactive = true,
   className = "",
 }) {
-  const [position, setPosition] = useState([latitude, longitude]);
-  const mapRef = useRef(null);
-
-  useEffect(() => {
-    setPosition([latitude, longitude]);
-  }, [latitude, longitude]);
-
-  // Validate coordinates to prevent NaN issues
-  const safeLat = Number.isFinite(latitude) ? latitude : 0;
-  const safeLng = Number.isFinite(longitude) ? longitude : 0;
-
   // Ensure map container has height
   const containerStyle = {
     height: `${height}px`,
     width: "100%",
     borderRadius: "8px",
     overflow: "hidden",
-    ...(className ? {} : {}),
   };
 
-  if (!latitude || !longitude) {
+  // 0 is a valid latitude/longitude, so check for real numbers instead of truthiness.
+  if (!isCoord(latitude) || !isCoord(longitude)) {
     return (
       <div style={{ ...containerStyle, display: "flex", alignItems: "center", justifyContent: "center", background: "#f5f5f5", color: "#999" }}>
         Location not available
@@ -100,8 +102,7 @@ export default function Map({
   return (
     <div style={containerStyle} className={className}>
       <MapContainer
-        ref={mapRef}
-        center={[safeLat, safeLng]}
+        center={[latitude, longitude]}
         zoom={zoom}
         zoomControl={interactive}
         scrollWheelZoom={interactive}
@@ -117,7 +118,8 @@ export default function Map({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
-        <LocationMarker position={position} label={label} accuracy={accuracy} />
+        <Recenter position={[latitude, longitude]} />
+        <LocationMarker position={[latitude, longitude]} label={label} accuracy={accuracy} />
       </MapContainer>
     </div>
   );
@@ -133,10 +135,10 @@ export function MiniMap({ latitude, longitude, height = 120, label }) {
 /**
  * MultiMarkerMap - for displaying multiple locations (e.g., location history)
  */
-export function MultiMarkerMap({ locations, height = 300 }) {
+export function MultiMarkerMap({ locations, height = 300, fitBounds = false }) {
   // locations = [{ latitude, longitude, label, accuracy, timestamp }]
 
-  const validLocations = locations.filter(l => l.latitude && l.longitude);
+  const validLocations = locations.filter((l) => isCoord(l.latitude) && isCoord(l.longitude));
 
   if (validLocations.length === 0) {
     return (
@@ -161,9 +163,10 @@ export function MultiMarkerMap({ locations, height = 300 }) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
+        {fitBounds && <FitBounds points={validLocations.map((l) => [l.latitude, l.longitude])} />}
         {validLocations.map((loc, index) => (
           <LocationMarker
-            key={loc.timestamp || index}
+            key={`${loc.timestamp}-${index}`}
             position={[loc.latitude, loc.longitude]}
             label={loc.label || `Point ${index + 1}`}
             accuracy={loc.accuracy}

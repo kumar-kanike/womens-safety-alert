@@ -144,7 +144,7 @@ export const resolveSOSAlert = async (req, res, next) => {
 // Get notifications for an alert
 export const getAlertNotifications = async (req, res, next) => {
   try {
-    const notifications = await getNotificationsForAlert(req.params.alertId, req.user.userId);
+    const notifications = await getNotificationsForAlert(req.params.id, req.user.userId);
 
     res.status(200).json({
       success: true,

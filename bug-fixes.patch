@@ -1,0 +1,444 @@
+diff --git a/package.json b/package.json
+index 2a6d3dd..e5f08a3 100644
+--- a/package.json
++++ b/package.json
+@@ -55,8 +55,7 @@
+     "vite": "^8.4.0",
+     "vitest": "^5.1.2"
+   },
+-  "description": "This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.",
+-  "main": "eslint.config.js",
++  "description": "SafeHer: one-tap SOS that sends your live location to trusted contacts by SMS and email.",
+   "keywords": [],
+   "author": "",
+   "license": "ISC"
+diff --git a/scripts/load-test.js b/scripts/load-test.js
+index 0bf17ec..781a2b4 100644
+--- a/scripts/load-test.js
++++ b/scripts/load-test.js
+@@ -1,3 +1,4 @@
++/* global __ENV */
+ // Load Testing Script for Women Safety Alert System
+ // Run with: k6 run scripts/load-test.js
+ // Or: npx k6 run scripts/load-test.js
+@@ -25,9 +26,6 @@ const errorRate = new Rate('errors');
+ const loginDuration = new Trend('login_duration');
+ const sosDuration = new Trend('sos_duration');
+ 
+-let authTokens = [];
+-let alertIds = [];
+-
+ export function setup() {
+   // Register and login multiple users for concurrent testing
+   const users = [];
+@@ -47,7 +45,7 @@ export default function ({ users }) {
+   const user = users[Math.floor(Math.random() * users.length)];
+ 
+   // Register if needed (idempotent-ish)
+-  let registerRes = http.post(`${BASE_URL}/auth/register`, JSON.stringify(user), {
++  http.post(`${BASE_URL}/auth/register`, JSON.stringify(user), {
+     headers: { 'Content-Type': 'application/json' },
+   });
+ 
+diff --git a/scripts/security-test.js b/scripts/security-test.js
+index b48dfb9..b9caeb6 100644
+--- a/scripts/security-test.js
++++ b/scripts/security-test.js
+@@ -2,7 +2,6 @@
+ // Run with: node scripts/security-test.js
+ 
+ import http from 'http';
+-import crypto from 'crypto';
+ 
+ const BASE_URL = process.env.API_URL || 'http://localhost:5000/api';
+ const results = { passed: 0, failed: 0, details: [] };
+@@ -151,8 +150,8 @@ async function runSecurityTests() {
+     // 8. Test CORS
+     console.log('\n--- CORS & Headers ---');
+     const corsRes = await request('OPTIONS', '/auth/login');
+-    const corsHeaders = corsRes.body?.headers || {};
+-    log('CORS allows configured origin', true); // Simplified
++    // Preflight must not be rejected by the server.
++    log('CORS preflight handled', corsRes.status < 500);
+ 
+     // 9. Test password requirements
+     console.log('\n--- Password Policy ---');
+diff --git a/server/src/__tests__/auth.test.js b/server/src/__tests__/auth.test.js
+index 327d4f6..ee6271e 100644
+--- a/server/src/__tests__/auth.test.js
++++ b/server/src/__tests__/auth.test.js
+@@ -1,4 +1,4 @@
+-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
++import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+ import { MongoMemoryServer } from 'mongodb-memory-server';
+ import mongoose from 'mongoose';
+ import app from '../app.js';
+@@ -69,6 +69,7 @@ describe('Authentication API', () => {
+     });
+ 
+     it('rejects missing required fields', async () => {
++      // eslint-disable-next-line no-unused-vars
+       const { password, ...userWithoutPassword } = testUser;
+       const response = await request
+         .post('/api/auth/register')
+diff --git a/server/src/controllers/alerts.controller.js b/server/src/controllers/alerts.controller.js
+index 550a56e..cd60b42 100644
+--- a/server/src/controllers/alerts.controller.js
++++ b/server/src/controllers/alerts.controller.js
+@@ -144,7 +144,7 @@ export const resolveSOSAlert = async (req, res, next) => {
+ // Get notifications for an alert
+ export const getAlertNotifications = async (req, res, next) => {
+   try {
+-    const notifications = await getNotificationsForAlert(req.params.alertId, req.user.userId);
++    const notifications = await getNotificationsForAlert(req.params.id, req.user.userId);
+ 
+     res.status(200).json({
+       success: true,
+diff --git a/server/src/controllers/user.controller.js b/server/src/controllers/user.controller.js
+index ee405fb..4e1ccc2 100644
+--- a/server/src/controllers/user.controller.js
++++ b/server/src/controllers/user.controller.js
+@@ -106,7 +106,8 @@ export const changePassword = async (req, res, next) => {
+ 
+     const isMatch = await bcrypt.compare(currentPassword, user.password);
+     if (!isMatch) {
+-      return res.status(401).json({
++      // 400, not 401: the frontend treats 401 as an expired session and logs the user out.
++      return res.status(400).json({
+         success: false,
+         message: "Current password is incorrect",
+       });
+diff --git a/server/src/routes/auth.routes.js b/server/src/routes/auth.routes.js
+index a905006..d34b1d5 100644
+--- a/server/src/routes/auth.routes.js
++++ b/server/src/routes/auth.routes.js
+@@ -7,6 +7,7 @@ import {
+   loginSchema,
+ } from "../validators/auth.validator.js";
+ import protect from "../middleware/auth.middleware.js";
++import validate from "../middleware/validate.middleware.js";
+ 
+ const router = express.Router();
+ 
+@@ -32,20 +33,6 @@ const registerLimiter = rateLimit({
+   },
+ });
+ 
+-const validate = (schema) => (req, res, next) => {
+-  const result = schema.safeParse(req.body);
+-
+-  if (!result.success) {
+-    return res.status(400).json({
+-      success: false,
+-      errors: result.error.issues,
+-    });
+-  }
+-
+-  req.body = result.data;
+-  next();
+-};
+-
+ router.post(
+   "/register",
+   registerLimiter,
+diff --git a/server/src/routes/user.routes.js b/server/src/routes/user.routes.js
+index 79e66ca..a4c013f 100644
+--- a/server/src/routes/user.routes.js
++++ b/server/src/routes/user.routes.js
+@@ -12,6 +12,7 @@ import {
+   changePasswordSchema,
+ } from "../validators/user.validator.js";
+ import protect from "../middleware/auth.middleware.js";
++import validate from "../middleware/validate.middleware.js";
+ 
+ const router = express.Router();
+ 
+@@ -25,20 +26,6 @@ const userLimiter = rateLimit({
+   },
+ });
+ 
+-const validate = (schema) => (req, res, next) => {
+-  const result = schema.safeParse(req.body);
+-
+-  if (!result.success) {
+-    return res.status(400).json({
+-      success: false,
+-      errors: result.error.issues,
+-    });
+-  }
+-
+-  req.body = result.data;
+-  next();
+-};
+-
+ router.use(protect);
+ 
+ router.route("/profile")
+diff --git a/server/src/services/api.js b/server/src/services/api.js
+deleted file mode 100644
+index e00a13d..0000000
+--- a/server/src/services/api.js
++++ /dev/null
+@@ -1,33 +0,0 @@
+-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+-
+-const apiRequest = async (endpoint, options = {}) => {
+-  const response = await fetch(`${API_URL}${endpoint}`, {
+-    ...options,
+-    headers: {
+-      "Content-Type": "application/json",
+-      ...options.headers,
+-    },
+-  });
+-
+-  const data = await response.json();
+-
+-  if (!response.ok) {
+-    throw new Error(
+-      data.message || "Something went wrong"
+-    );
+-  }
+-
+-  return data;
+-};
+-
+-export const registerUser = (userData) =>
+-  apiRequest("/auth/register", {
+-    method: "POST",
+-    body: JSON.stringify(userData),
+-  });
+-
+-export const loginUser = (credentials) =>
+-  apiRequest("/auth/login", {
+-    method: "POST",
+-    body: JSON.stringify(credentials),
+-  });
+diff --git a/server/src/services/notification.service.js b/server/src/services/notification.service.js
+index e300f38..8bea0d8 100644
+--- a/server/src/services/notification.service.js
++++ b/server/src/services/notification.service.js
+@@ -272,7 +272,7 @@ export const getNotificationsForAlert = async (alertId, userId) => {
+   // Verify alert ownership
+   const alert = await Alert.findOne({ _id: alertId, userId });
+   if (!alert) {
+-    throw new Error("Alert not found or unauthorized");
++    throw Object.assign(new Error("Alert not found"), { statusCode: 404 });
+   }
+ 
+   const notifications = await Notification.find({ alertId })
+diff --git a/server/src/validators/user.validator.js b/server/src/validators/user.validator.js
+index 664d5a4..361f4ab 100644
+--- a/server/src/validators/user.validator.js
++++ b/server/src/validators/user.validator.js
+@@ -1,18 +1,17 @@
+ import { z } from "zod";
+ 
++const phone = z.string().trim().transform((v) => v.replace(/[\s\-()]/g, "")).pipe(z.string().regex(/^\+?[1-9]\d{7,14}$/, "Invalid phone number"));
++
++// The validate middleware parses req.body directly, so these schemas describe the body itself.
+ export const updateProfileSchema = z.object({
+-  body: z.object({
+-    name: z.string().trim().min(1).max(100).optional(),
+-    phone: z.string().trim().min(1).optional(),
+-    email: z.string().email().toLowerCase().trim().optional(),
+-  }).refine(data => Object.keys(data).length > 0, {
+-    message: "At least one field (name, phone, or email) is required",
+-  }),
++  name: z.string().trim().min(2).max(100).optional(),
++  phone: phone.optional(),
++  email: z.string().trim().email().toLowerCase().max(254).optional(),
++}).refine((data) => Object.values(data).some((v) => v !== undefined), {
++  message: "At least one field (name, phone, or email) is required",
+ });
+ 
+ export const changePasswordSchema = z.object({
+-  body: z.object({
+-    currentPassword: z.string().min(1, "Current password is required"),
+-    newPassword: z.string().min(12, "New password must be at least 12 characters").max(72, "New password must be at most 72 characters"),
+-  }),
+-});
+\ No newline at end of file
++  currentPassword: z.string().min(1, "Current password is required"),
++  newPassword: z.string().min(12, "New password must be at least 12 characters").max(72, "New password must be at most 72 characters"),
++});
+diff --git a/src/components/Map.jsx b/src/components/Map.jsx
+index a54997a..f93d878 100644
+--- a/src/components/Map.jsx
++++ b/src/components/Map.jsx
+@@ -1,6 +1,5 @@
+-/* eslint-disable react-hooks/set-state-in-effect */
+-import { useEffect, useRef, useState } from "react";
+-import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents } from "react-leaflet";
++import { useEffect } from "react";
++import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from "react-leaflet";
+ import L from "leaflet";
+ import "leaflet/dist/leaflet.css";
+ 
+@@ -12,27 +11,41 @@ L.Icon.Default.mergeOptions({
+   shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+ });
+ 
+-/**
+- * Simple marker component that uses useMapEvents for interaction
+- */
+-function LocationMarker({ position, label, accuracy }) {
+-  useMapEvents({
+-    click() {
+-      // Could add click handling here if needed
+-    },
+-  });
++const isCoord = (v) => typeof v === "number" && Number.isFinite(v);
++
++// MapContainer's center is only read on first render, so follow position changes manually.
++function Recenter({ position }) {
++  const map = useMap();
++  const [lat, lng] = position;
++  useEffect(() => {
++    map.setView([lat, lng], map.getZoom());
++  }, [map, lat, lng]);
++  return null;
++}
++
++function FitBounds({ points }) {
++  const map = useMap();
++  const key = points.map((p) => p.join(",")).join(";");
++  useEffect(() => {
++    if (points.length > 1) map.fitBounds(points, { padding: [24, 24], maxZoom: 17 });
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [map, key]);
++  return null;
++}
+ 
++function LocationMarker({ position, label, accuracy }) {
++  const hasAccuracy = isCoord(accuracy) && accuracy > 0;
+   return (
+     <>
+       <Marker position={position}>
+         <Popup>
+           <div style={{ textAlign: "center" }}>
+             <strong>{label}</strong>
+-            {accuracy && <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#666" }}>Accuracy: ±{Math.round(accuracy)}m</p>}
++            {hasAccuracy && <p style={{ margin: "4px 0 0", fontSize: "12px", color: "#666" }}>Accuracy: ±{Math.round(accuracy)}m</p>}
+           </div>
+         </Popup>
+       </Marker>
+-      {accuracy && (
++      {hasAccuracy && (
+         <Circle
+           center={position}
+           radius={accuracy}
+@@ -69,27 +82,16 @@ export default function Map({
+   interactive = true,
+   className = "",
+ }) {
+-  const [position, setPosition] = useState([latitude, longitude]);
+-  const mapRef = useRef(null);
+-
+-  useEffect(() => {
+-    setPosition([latitude, longitude]);
+-  }, [latitude, longitude]);
+-
+-  // Validate coordinates to prevent NaN issues
+-  const safeLat = Number.isFinite(latitude) ? latitude : 0;
+-  const safeLng = Number.isFinite(longitude) ? longitude : 0;
+-
+   // Ensure map container has height
+   const containerStyle = {
+     height: `${height}px`,
+     width: "100%",
+     borderRadius: "8px",
+     overflow: "hidden",
+-    ...(className ? {} : {}),
+   };
+ 
+-  if (!latitude || !longitude) {
++  // 0 is a valid latitude/longitude, so check for real numbers instead of truthiness.
++  if (!isCoord(latitude) || !isCoord(longitude)) {
+     return (
+       <div style={{ ...containerStyle, display: "flex", alignItems: "center", justifyContent: "center", background: "#f5f5f5", color: "#999" }}>
+         Location not available
+@@ -100,8 +102,7 @@ export default function Map({
+   return (
+     <div style={containerStyle} className={className}>
+       <MapContainer
+-        ref={mapRef}
+-        center={[safeLat, safeLng]}
++        center={[latitude, longitude]}
+         zoom={zoom}
+         zoomControl={interactive}
+         scrollWheelZoom={interactive}
+@@ -117,7 +118,8 @@ export default function Map({
+           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+           maxZoom={19}
+         />
+-        <LocationMarker position={position} label={label} accuracy={accuracy} />
++        <Recenter position={[latitude, longitude]} />
++        <LocationMarker position={[latitude, longitude]} label={label} accuracy={accuracy} />
+       </MapContainer>
+     </div>
+   );
+@@ -133,10 +135,10 @@ export function MiniMap({ latitude, longitude, height = 120, label }) {
+ /**
+  * MultiMarkerMap - for displaying multiple locations (e.g., location history)
+  */
+-export function MultiMarkerMap({ locations, height = 300 }) {
++export function MultiMarkerMap({ locations, height = 300, fitBounds = false }) {
+   // locations = [{ latitude, longitude, label, accuracy, timestamp }]
+ 
+-  const validLocations = locations.filter(l => l.latitude && l.longitude);
++  const validLocations = locations.filter((l) => isCoord(l.latitude) && isCoord(l.longitude));
+ 
+   if (validLocations.length === 0) {
+     return (
+@@ -161,9 +163,10 @@ export function MultiMarkerMap({ locations, height = 300 }) {
+           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+           maxZoom={19}
+         />
++        {fitBounds && <FitBounds points={validLocations.map((l) => [l.latitude, l.longitude])} />}
+         {validLocations.map((loc, index) => (
+           <LocationMarker
+-            key={loc.timestamp || index}
++            key={`${loc.timestamp}-${index}`}
+             position={[loc.latitude, loc.longitude]}
+             label={loc.label || `Point ${index + 1}`}
+             accuracy={loc.accuracy}
+diff --git a/src/pages/Dashboard.jsx b/src/pages/Dashboard.jsx
+index 582a9fb..78e3528 100644
+--- a/src/pages/Dashboard.jsx
++++ b/src/pages/Dashboard.jsx
+@@ -65,6 +65,15 @@ export default function Dashboard() {
+           const coords = await getPosition({ fresh: true });
+           await addLocationUpdate(alertId, coords);
+         } catch (err) {
++          // The server answers 404 once the alert was resolved or cancelled elsewhere: stop sending.
++          if (/alert not found/i.test(err.message || "")) {
++            dismissedRef.current.add(alertId);
++            if (timerRef.current) clearInterval(timerRef.current);
++            timerRef.current = null;
++            trackedRef.current = null;
++            setTrackingId(null);
++            return;
++          }
+           console.error("Location update failed:", err.message);
+         }
+       };
+diff --git a/src/pages/Login.jsx b/src/pages/Login.jsx
+index d260b29..637134b 100644
+--- a/src/pages/Login.jsx
++++ b/src/pages/Login.jsx
+@@ -48,14 +48,10 @@ export default function Login() {
+ 
+       // Extract token and user info from response (response.data contains token and user)
+       const { token, user: userData } = response.data || response;
+-      const tokenPayload = token ? JSON.parse(atob(token.split('.')[1])) : null;
+ 
+       login({
+         token,
+-        user: userData || {
+-          id: tokenPayload?.userId,
+-          email: email.trim().toLowerCase(),
+-        }
++        user: userData || { id: null, name: "", email: email.trim().toLowerCase() },
+       });
+ 
+       navigate(from, { replace: true });

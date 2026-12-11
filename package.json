@@ -55,8 +55,7 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
   },
-  "description": "This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.",
-  "main": "eslint.config.js",
+  "description": "SafeHer: one-tap SOS that sends your live location to trusted contacts by SMS and email.",
   "keywords": [],
   "author": "",
   "license": "ISC"

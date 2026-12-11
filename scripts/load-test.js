@@ -1,3 +1,4 @@
+/* global __ENV */
 // Load Testing Script for Women Safety Alert System
 // Run with: k6 run scripts/load-test.js
 // Or: npx k6 run scripts/load-test.js
@@ -25,9 +26,6 @@ const errorRate = new Rate('errors');
 const loginDuration = new Trend('login_duration');
 const sosDuration = new Trend('sos_duration');
 
-let authTokens = [];
-let alertIds = [];
-
 export function setup() {
   // Register and login multiple users for concurrent testing
   const users = [];
@@ -47,7 +45,7 @@ export default function ({ users }) {
   const user = users[Math.floor(Math.random() * users.length)];
 
   // Register if needed (idempotent-ish)
-  let registerRes = http.post(`${BASE_URL}/auth/register`, JSON.stringify(user), {
+  http.post(`${BASE_URL}/auth/register`, JSON.stringify(user), {
     headers: { 'Content-Type': 'application/json' },
   });
 
