@@ -3,8 +3,9 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  export default defineConfig({
+  base: '/womens-safety-alert/',
   devtools: {
-    // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
   plugins: [react()],
@@ -14,4 +15,4 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.js'],
     include: ['src/**/*.test.{js,jsx}'],
   },
-})
+});
