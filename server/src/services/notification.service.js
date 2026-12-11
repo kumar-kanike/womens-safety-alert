@@ -7,14 +7,15 @@ import User from "../models/User.js";
  * Notification Service
  *
  * Handles sending emergency notifications to trusted contacts via SMS and Email.
- * Supports both mock mode (development) and production mode with real providers.
+ * Mock delivery is enabled by default only outside production. Production must
+ * explicitly configure real provider credentials and may override the mode.
  *
  * Providers:
  * - SMS: Twilio (https://www.twilio.com/)
- * - Email: Resend (https://resend.com/) - modern alternative to SendGrid/Mailgun
+ * - Email: Resend (https://resend.com/)
  */
 
-const MODE = process.env.NOTIFICATION_MODE || "mock";
+const MODE = process.env.NOTIFICATION_MODE || (process.env.NODE_ENV === "production" ? "production" : "mock");
 const TIME_ZONE = process.env.NOTIFICATION_TIMEZONE || "Asia/Kolkata";
 
 const formatTime = () =>
@@ -127,7 +128,6 @@ const sendEmailViaResend = async (to, subject, html) => {
  * Send notification via mock (simulated) provider
  */
 const sendMockNotification = async (channel) => {
-  // Simulated delay for realistic testing
   await new Promise(resolve => setTimeout(resolve, 300));
 
   return {
@@ -154,7 +154,7 @@ const sendChannelNotification = async (channel, recipient, messageData) => {
     }
   }
 
-  // Mock mode (development)
+  // Mock mode is for local development and automated tests only.
   return await sendMockNotification(channel);
 };
 
@@ -163,22 +163,17 @@ const sendChannelNotification = async (channel, recipient, messageData) => {
  */
 export const sendEmergencyNotifications = async (alertId, userId) => {
   try {
-    // Get the alert
     const alert = await Alert.findById(alertId);
     if (!alert) {
       throw new Error("Alert not found");
     }
 
-    // Verify ownership
     if (!alert.userId.equals(userId)) {
       throw new Error("Unauthorized");
     }
 
-    // Get user name for personalized messages
     const user = await User.findById(userId).select("name");
     const userName = user?.name || "SafeHer User";
-
-    // Get all trusted contacts
     const contacts = await Contact.find({ userId });
 
     if (contacts.length === 0) {
@@ -198,7 +193,6 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
     const smsMessage = buildSMSMessage(userName, alert.latitude, alert.longitude, alertIdStr);
     const emailContent = buildEmailContent(userName, alert.latitude, alert.longitude, alertIdStr, locationLink);
 
-    // Send every channel to every contact at the same time; one failure never blocks the rest.
     const jobs = [];
     for (const contact of contacts) {
       if (contact.phone) {
@@ -231,15 +225,15 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
       };
     });
 
-    // Save all notifications to database
-    await Notification.insertMany(notifications);
+    if (notifications.length > 0) {
+      await Notification.insertMany(notifications);
+    }
 
-    // Update alert status
     const sentCount = notifications.filter(n => n.status === "Sent").length;
     const failedCount = notifications.filter(n => n.status === "Failed").length;
 
     alert.status = sentCount > 0 ? "Sent" : "Failed";
-    alert.notificationStatus = failedCount === 0 ? "Sent" : (sentCount > 0 ? "Partial" : "Failed");
+    alert.notificationStatus = failedCount === 0 && sentCount > 0 ? "Sent" : (sentCount > 0 ? "Partial" : "Failed");
     alert.notificationCount = notifications.length;
     await alert.save();
 
@@ -253,7 +247,6 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
   } catch (error) {
     console.error("Failed to send notifications:", error);
 
-    // Update alert status to failed
     const alert = await Alert.findById(alertId);
     if (alert) {
       alert.status = "Failed";
@@ -269,14 +262,13 @@ export const sendEmergencyNotifications = async (alertId, userId) => {
  * Get notification history for an alert
  */
 export const getNotificationsForAlert = async (alertId, userId) => {
-  // Verify alert ownership
   const alert = await Alert.findOne({ _id: alertId, userId });
   if (!alert) {
     throw Object.assign(new Error("Alert not found"), { statusCode: 404 });
   }
 
   const notifications = await Notification.find({ alertId })
-    .populate('contactId', 'name phone email')
+    .populate("contactId", "name phone email")
     .sort({ createdAt: -1 });
 
   return notifications;
