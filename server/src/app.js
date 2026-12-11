@@ -14,10 +14,13 @@ const app = express();
 // Security middleware
 app.use(helmet());
 
-// CORS - support multiple dev ports
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173,http://localhost:5174")
+// Allow local development and the deployed GitHub Pages origin by default.
+// Set CLIENT_URL to a comma-separated list to override this for other deployments.
+const defaultOrigins = "http://localhost:5173,http://localhost:5174,https://kumar-kanike.github.io";
+const allowedOrigins = (process.env.CLIENT_URL || defaultOrigins)
   .split(",")
-  .map(o => o.trim());
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 app.use(cors({
   origin: (origin, callback) => {
