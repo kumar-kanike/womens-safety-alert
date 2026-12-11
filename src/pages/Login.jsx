@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { loginUser } from "../services/api";
 import "./Login.css";
@@ -15,13 +15,10 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Get redirect path from location state or default to dashboard
   const from = location.state?.from?.pathname || "/dashboard";
 
-  // Handle redirect message from registration
   useEffect(() => {
     if (location.state?.message) {
-      // Could show a toast/snackbar here
       console.log(location.state.message);
     }
   }, [location.state]);
@@ -45,8 +42,6 @@ export default function Login() {
 
     try {
       const response = await loginUser({ email: email.trim().toLowerCase(), password });
-
-      // Extract token and user info from response (response.data contains token and user)
       const { token, user: userData } = response.data || response;
 
       login({
@@ -65,45 +60,37 @@ export default function Login() {
   return (
     <main className="auth-page">
       <section className="auth-card">
-
         <aside className="auth-brand">
-          <a className="brand" href="/" aria-label="SafeHer home">
+          <Link className="brand" to="/login" aria-label="SafeHer home">
             <span className="brand-icon">S</span>
             <span>SafeHer</span>
-          </a>
+          </Link>
 
           <div className="brand-content">
             <span className="brand-tag">YOUR SAFETY MATTERS</span>
-
             <h1>
               Confidence in every step.
               <span> Safety at every moment.</span>
             </h1>
-
             <p>
               Stay connected with the people you trust.
               Get access to emergency support when you need it.
             </p>
-
             <div className="brand-feature">
               <span className="feature-icon">✓</span>
               <span>Trusted emergency contacts</span>
             </div>
-
             <div className="brand-feature">
               <span className="feature-icon">✓</span>
               <span>Location-based safety alerts</span>
             </div>
           </div>
 
-          <div className="brand-bottom">
-            WOMEN SAFETY ALERT SYSTEM
-          </div>
+          <div className="brand-bottom">WOMEN SAFETY ALERT SYSTEM</div>
         </aside>
 
         <section className="auth-form-section">
           <div className="auth-form">
-
             <div className="form-heading">
               <span className="form-eyebrow">WELCOME BACK</span>
               <h2>Sign in</h2>
@@ -113,7 +100,6 @@ export default function Login() {
             <form onSubmit={handleSubmit} noValidate>
               <div className="field-group">
                 <label htmlFor="email">Email address</label>
-
                 <input
                   id="email"
                   name="email"
@@ -129,7 +115,6 @@ export default function Login() {
 
               <div className="field-group">
                 <label htmlFor="password">Password</label>
-
                 <div className="password-field">
                   <input
                     id="password"
@@ -142,7 +127,6 @@ export default function Login() {
                     required
                     disabled={loading}
                   />
-
                   <button
                     type="button"
                     className="toggle-password"
@@ -155,11 +139,7 @@ export default function Login() {
                 </div>
               </div>
 
-              {error && (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              )}
+              {error && <p className="form-error" role="alert">{error}</p>}
 
               <button className="submit-button" type="submit" disabled={loading}>
                 {loading ? "Signing in..." : "Sign in"}
@@ -168,17 +148,15 @@ export default function Login() {
             </form>
 
             <div className="signup-prompt">
-              New to SafeHer? <a href="/register">Create an account</a>
+              New to SafeHer? <Link to="/register">Create an account</Link>
             </div>
 
             <div className="form-security">
               <span aria-hidden="true">🔒</span>
               Your account information is protected.
             </div>
-
           </div>
         </section>
-
       </section>
     </main>
   );
