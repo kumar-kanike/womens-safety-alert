@@ -48,14 +48,10 @@ export default function Login() {
 
       // Extract token and user info from response (response.data contains token and user)
       const { token, user: userData } = response.data || response;
-      const tokenPayload = token ? JSON.parse(atob(token.split('.')[1])) : null;
 
       login({
         token,
-        user: userData || {
-          id: tokenPayload?.userId,
-          email: email.trim().toLowerCase(),
-        }
+        user: userData || { id: null, name: "", email: email.trim().toLowerCase() },
       });
 
       navigate(from, { replace: true });

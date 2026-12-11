@@ -272,7 +272,7 @@ export const getNotificationsForAlert = async (alertId, userId) => {
   // Verify alert ownership
   const alert = await Alert.findOne({ _id: alertId, userId });
   if (!alert) {
-    throw new Error("Alert not found or unauthorized");
+    throw Object.assign(new Error("Alert not found"), { statusCode: 404 });
   }
 
   const notifications = await Notification.find({ alertId })

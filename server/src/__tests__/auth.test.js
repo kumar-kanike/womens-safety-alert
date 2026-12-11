@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 import app from '../app.js';
@@ -69,6 +69,7 @@ describe('Authentication API', () => {
     });
 
     it('rejects missing required fields', async () => {
+      // eslint-disable-next-line no-unused-vars
       const { password, ...userWithoutPassword } = testUser;
       const response = await request
         .post('/api/auth/register')
