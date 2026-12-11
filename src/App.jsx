@@ -11,7 +11,7 @@ import Settings from "./pages/Settings";
 
 function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename="/womens-safety-alert">
       <AuthProvider>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
