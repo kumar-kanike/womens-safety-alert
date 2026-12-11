@@ -33,7 +33,7 @@ GitHub Pages hosts only the static frontend. The Express API must run on a separ
    - `JWT_EXPIRES_IN` = `7d`
    - `NOTIFICATION_TIMEZONE` = `Asia/Kolkata`
    - `NOTIFICATION_MODE` = `mock` initially; change to `production` only after configuring and testing SMS/email provider credentials.
-8. In MongoDB Atlas, add Render's outbound IP access as required by your deployment plan. For initial testing, Atlas network access may temporarily allow `0.0.0.0/0); this exposes the database endpoint to the internet, so use a strong database user/password and tighten network access when possible.
+8. In MongoDB Atlas, add Render's outbound IP access as required by your deployment plan. For initial testing, Atlas network access may temporarily allow `0.0.0.0/0; this exposes the database endpoint to the internet, so use a strong database user/password and tighten network access when possible.
 9. After deployment, open `https://YOUR-RENDER-SERVICE.onrender.com/api/health`. It should return JSON with `"status":"success"`.
 
 Never commit real database credentials, JWT secrets, or messaging-provider keys to GitHub or paste them into public issues.
